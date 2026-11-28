@@ -303,7 +303,7 @@ export function FilesPage() {
         </ToolButton>
         <ToolButton
           label={t("sidebar.uploadFiles")}
-          onClick={() => fileExplorerRef.current?.openUploadPicker()}
+          onClick={() => fileExplorerRef.current?.openUploadPicker("files")}
         >
           <UploadIcon size={16} />
         </ToolButton>
