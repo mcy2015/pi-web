@@ -1,0 +1,11 @@
+{
+  "harness.workspace.title": { "en": "Workspace folders", "zh-CN": "工作区文件夹", "zh-TW": "工作區資料夾" },
+  "harness.workspace.description": { "en": "These folders join this project's file access and its @ index.", "zh-CN": "这些文件夹会加入本项目的文件访问范围与 @ 索引。", "zh-TW": "這些資料夾會加入本專案的檔案存取範圍與 @ 索引。" },
+  "harness.workspace.noProject": { "en": "Open a project first.", "zh-CN": "请先打开一个项目。", "zh-TW": "請先開啟一個專案。" },
+  "harness.workspace.placeholder": { "en": "/absolute/path/to/folder, or ~/folder", "zh-CN": "/绝对路径，或 ~/文件夹", "zh-TW": "/絕對路徑，或 ~/資料夾" },
+  "harness.workspace.add": { "en": "Add", "zh-CN": "添加", "zh-TW": "新增" },
+  "harness.workspace.remove": { "en": "Remove", "zh-CN": "移除", "zh-TW": "移除" },
+  "harness.workspace.saving": { "en": "Saving…", "zh-CN": "正在保存…", "zh-TW": "正在儲存…" },
+  "harness.workspace.loadFailed": { "en": "Could not load the workspace folders: {error}", "zh-CN": "无法加载工作区文件夹：{error}", "zh-TW": "無法載入工作區資料夾：{error}" },
+  "harness.workspace.addFailed": { "en": "Could not update the workspace folders: {error}", "zh-CN": "无法更新工作区文件夹：{error}", "zh-TW": "無法更新工作區資料夾：{error}" }
+}

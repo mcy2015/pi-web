@@ -22,6 +22,8 @@ import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, getUserMessageDraftImages, getUserMessageText, type ChatInputHandle } from "./ChatInput";
 import { TodoPanel } from "./TodoPanel";
+import { PlanPanel } from "./PlanPanel"; // fork: plan-panel
+import { useExecutionMode } from "@/hooks/useExecutionMode"; // fork: execution-mode
 import { DirectoryPicker } from "./DirectoryPicker";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
@@ -327,7 +329,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     dismissCompactError,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels, scrollUserMsgToTop,
+    handleToolPresetChange, handleExecutionModeRecreated, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels, scrollUserMsgToTop,
     loadContext, activeLeafId, scrollToBottom, scrollToMessage,
     sessionEphemeral, newSessionEphemeral, handleNewSessionEphemeralChange,
   } = useAgentSession({
@@ -919,6 +921,16 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     ? (modelThinkingLevelMaps[`${displayModelValue.provider}:${displayModelValue.modelId}`] ?? null)
     : null;
 
+  // fork: execution-mode — the composer's mode selector and Shift+Tab cycle (components/ExecutionModeSelector)
+  const executionMode = useExecutionMode({
+    sessionId: session?.id ?? sessionIdRef.current ?? undefined,
+    isNew,
+    isStreaming,
+    slashCommands,
+    loadSlashCommands,
+    sessionIdRef,
+    onRecreated: handleExecutionModeRecreated,
+  });
   const chatInputElement = (
     <ChatInput
       ref={chatInputRef}
@@ -955,6 +967,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       liveSessionEphemeral={isNew ? undefined : sessionEphemeral === true}
       onEndEphemeralSession={() => { void endEphemeralSession(); }}
       onToolPresetChange={(session && !isHiddenRelation(session.relation)) || isNew ? handleToolPresetChange : undefined}
+      executionMode={executionMode} // fork: execution-mode
       thinkingLevel={thinkingLevel}
       isAutoThinkingSelection={isAutoThinkingSelection}
       onThinkingLevelChange={session || isNew ? handleThinkingLevelChange : undefined}
@@ -1455,6 +1468,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           </div>
         )}
         <TodoPanel snapshot={todoSnapshot} />
+        <PlanPanel sessionId={session?.id} onOpenFile={onOpenFile} refreshKey={messages.length} cwd={messageCwd} /> {/* fork: plan-panel */}
         {chatInputElement}
         <ExtensionStatusBar
           statuses={extensionStatuses}

@@ -91,7 +91,7 @@ app/api/
   open-in-explorer/route.ts        GET availability | POST { cwd } open a folder, or { reveal } show an entry in its folder, in the OS file manager (loopback only)
   files/[...path]/route.ts         GET ?type=list|read|download|meta|preview|watch | POST ?type=upload|upload-check|allow-link|mkdir|move|delete
   file-index/route.ts              GET file list for @-mentions
-  harness/workspace-roots/route.ts GET ?projectKey= a project's extra workspace roots (all of them without the key) | PUT/DELETE set or remove them (lib/harness/workspace-roots)
+  harness/workspace-roots/route.ts GET ?cwd= (or ?projectKey=) a project's extra workspace roots with its projectKey (all of them without either) | PUT/DELETE set or remove them (lib/harness/workspace-roots)
   git/status/route.ts              GET changed files for a cwd, with per-file additions/deletions vs HEAD
   git/diff/route.ts                GET diff of one changed file
   git/commit/route.ts              POST commit selected changed files, optionally push (fork-local; lib/git-commit)
@@ -148,7 +148,14 @@ lib/
   todo-state.ts             client-safe: newest todo snapshot derived from tool results (built-in envelope + legacy rpiv list)
   bash-written-files.ts     conservative shell parsing: the files a command writes (redirects, tee, touch, mv/cp, sed -i, truncate, dd of=)
   subagent-written-files.ts a settled subagent's written files, fetched from its own transcript and cached per session id
-  harness/                   the fork's harness layer (docs/agents/harness.md): execution-mode-state / execution-mode-service (the `pi-web:execution-mode` entry and mode switches), plan-state (plan-mode status read from the session), harness-settings-file (`~/.pi/agent/pi-web-harness.json`), workspace-roots (extra roots that join the file allow-list)
+  harness/                   the fork's harness layer (docs/agents/harness.md): execution-mode-state / execution-mode-service (the `pi-web:execution-mode` entry and mode switches), execution-mode-policy / execution-mode-extension (the `tool_call` approval gate), plan-state (plan-mode status read from the session), harness-settings-file (`~/.pi/agent/pi-web-harness.json`), workspace-roots + workspace-index (extra roots that join the file allow-list and the `@` index), i18n-*.json (UI copy merged into the locale packages by scripts/merge-harness-i18n.mjs)
+components/
+  ExecutionModeSelector.tsx    the composer's mode chip and menu (desktop dropdown, phone bottom sheet)
+  PlanPanel.tsx                 the plan-mode bar above the composer: status, actions, the plan, the plan file link (hooks/usePlanState.ts, lib/plan-panel-prefs.ts)
+  WorkspaceExplorer.tsx         the /files page's tree: one FileExplorer per workspace root
+  WorkspaceRootsSettings.tsx    Settings › General › Workspace folders
+hooks/
+  useExecutionMode.ts          the mode controller: reads and switches the session's mode, sends the /plan command the server left to the client, the new-session preference
 components/
   AutomationsConfig.tsx         Settings › Automations: task list with next-run badges, schedule editor (cron/every/at + live preview), prompt, history linking into each run's session
   GitGraphPanel.tsx           the git graph tab's view (lib/git-graph-layout draws the lanes)
@@ -183,7 +190,7 @@ Design decisions and traps live in `docs/agents/`, one note per area. Read every
 - [client-platform.md](docs/agents/client-platform.md): global shortcuts, the mobile keyboard and viewport, the terminal (shell, keys, theme, font size), the completion sound, the launcher. Files: `hooks/useKeyboardShortcuts.ts`, `hooks/useViewportHeight.ts`, `hooks/useAudio.ts`, `lib/done-chime.ts`, `terminalShell()` in `lib/terminal-manager.ts`, `components/TerminalExtraKeys.tsx`, `lib/terminal-extra-keys.ts`, `lib/terminal-theme.ts`, `hooks/useTerminalTheme.ts`, `terminalFontSize()` in `hooks/useChatAppearance.ts`, the keyboard-open CSS, `bin/browser-opener.js`, the browser opening in `bin/pi-web.js`.
 - [channels.md](docs/agents/channels.md): the Telegram channel's outgoing pipeline: rich messages (Bot API 10.1 tables) → Telegram HTML (tables as vertical lists) → plain text; the rich-Markdown underscore trap; the streaming preview's rich finalize. Files: `lib/telegram/bot-api.ts`, `lib/telegram/message-text.ts`, `lib/telegram/rich-send.ts`, `lib/telegram/runtime.ts`, `lib/automations/notify.ts`.
 - [todo.md](docs/agents/todo.md): the built-in todo list: TodoWrite/TodoRead snapshot tools, the details envelope, per-session branch replay, rpiv-todo plugin suppression, client-side snapshot derivation and the read-only panel above the composer. Files: `lib/todo-extension.ts`, `lib/todo-state.ts`, `lib/todo-panel-prefs.ts`, `components/TodoPanel.tsx`, the mounts in `components/ChatWindow.tsx` (which `components/SessionChatPanel.tsx` reuses in its panel) and `components/SharedSessionView.tsx`, `BUILTIN_EXTENSION_NAMES` in `lib/builtin-extensions.ts`, the `extensionsOverride` chain in `lib/rpc-manager.ts`.
-- [harness.md](docs/agents/harness.md): the fork's harness layer: execution modes (the `pi-web:execution-mode` entry, the `tool_call` approval gate), the Plan panel and plan files (the `plan-mode-state` protocol of `@narumitw/pi-plan-mode`, `.pi/plans/`), workspace roots (`~/.pi/pi-web-harness.json`). Files: `lib/harness/*`, `components/ExecutionModeSelector.tsx`, `components/PlanPanel.tsx`, `components/WorkspaceExplorer.tsx`, `components/WorkspaceRootsSettings.tsx`, `app/api/harness/**`, `app/api/sessions/[id]/{mode,plan}/route.ts`, the registration points in `lib/rpc-manager.ts`, `lib/builtin-extensions.ts`, `lib/file-access.ts`, `app/api/file-index/route.ts`, `app/api/agent/new/route.ts`, `components/ChatInput.tsx`, `components/ChatWindow.tsx`, `components/SettingsUi.tsx`.
+- [harness.md](docs/agents/harness.md): the fork's harness layer: execution modes (the `pi-web:execution-mode` entry, the `tool_call` approval gate), the Plan panel and plan files (the `plan-mode-state` protocol of `@narumitw/pi-plan-mode`, `.pi/plans/`), workspace roots (`~/.pi/pi-web-harness.json`). Files: `lib/harness/*`, `components/ExecutionModeSelector.tsx`, `components/PlanPanel.tsx`, `components/WorkspaceExplorer.tsx`, `components/WorkspaceRootsSettings.tsx`, `app/api/harness/**`, `app/api/sessions/[id]/{mode,plan}/route.ts`, the registration points in `lib/rpc-manager.ts`, `lib/builtin-extensions.ts`, `lib/file-access.ts`, `app/api/file-index/route.ts`, `app/api/agent/new/route.ts`, `components/ChatInput.tsx`, `components/ChatWindow.tsx`, `components/SettingsPanel.tsx`.
 
 ---
 

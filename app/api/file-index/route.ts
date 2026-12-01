@@ -10,6 +10,10 @@ import {
   isWindowsAbsolutePath,
 } from "@/lib/file-access";
 import { projectGitEnvironment } from "@/lib/git-environment";
+import { getWorkspaceRoots } from "@/lib/harness/workspace-roots"; // fork: workspace-roots
+import { mergeRootListings } from "@/lib/harness/workspace-index"; // fork: workspace-roots
+import { resolveProject } from "@/lib/worktree"; // fork: workspace-roots
+import { projectIdentityKey } from "@/lib/project-identity"; // fork: workspace-roots
 import { buildEntriesFromFiles, filterFileEntries, type FileIndexEntry } from "@/lib/file-fuzzy";
 import { isHiddenOutsideGit } from "@/lib/file-tree-visibility";
 
@@ -138,15 +142,24 @@ export async function GET(req: NextRequest) {
 
     const cache = getIndexCache();
     const now = Date.now();
-    let cached = cache.get(cwd);
+    // fork: workspace-roots — the project's extra roots join the listing under their folder
+    // name; the roots are part of the cache key so an added folder shows at once.
+    const extraRoots = getWorkspaceRoots(projectIdentityKey((await resolveProject(cwd)).projectRoot));
+    const cacheKey = `${cwd}\0${extraRoots.join("\0")}`;
+    let cached = cache.get(cacheKey);
     if (!cached || cached.expiresAt <= now) {
-      const listing = (await listWithGit(cwd)) ?? listWithWalk(cwd);
+      const listing = await mergeRootListings(
+        cwd,
+        extraRoots,
+        async (root) => (await listWithGit(root)) ?? listWithWalk(root),
+        (root) => isExistingFilePathAllowed(root, allowedRoots),
+      );
       for (const [key, entry] of cache) {
         if (entry.expiresAt <= now) cache.delete(key);
       }
       if (cache.size >= CACHE_MAX_ENTRIES) cache.clear();
       cached = { listing, expiresAt: now + CACHE_TTL_MS };
-      cache.set(cwd, cached);
+      cache.set(cacheKey, cached);
     }
 
     if (query) {

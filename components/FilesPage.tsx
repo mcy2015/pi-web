@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
+import { WorkspaceExplorer, type WorkspaceExplorerHandle } from "./WorkspaceExplorer";
 import { FileViewer } from "./FileViewer";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { TabBar, type Tab } from "./TabBar";
@@ -80,7 +80,7 @@ export function FilesPage() {
   const [showIgnored, setShowIgnored] = useState(false);
   const [fileSearchOpen, setFileSearchOpen] = useState(false);
   const [changesCount, setChangesCount] = useState(0);
-  const fileExplorerRef = useRef<FileExplorerHandle>(null);
+  const fileExplorerRef = useRef<WorkspaceExplorerHandle>(null);
 
   const treeWidthRef = useRef(TREE_DEFAULT_WIDTH);
   const treeResizer = useResizablePanel({
@@ -343,7 +343,7 @@ export function FilesPage() {
             background: "var(--bg-panel)",
           } as React.CSSProperties}
         >
-          <FileExplorer
+          <WorkspaceExplorer
             ref={fileExplorerRef}
             cwd={cwd}
             onOpenFile={openFile}

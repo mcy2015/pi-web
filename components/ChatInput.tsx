@@ -47,6 +47,8 @@ import type { SpeechErrorKind, SpeechStatus } from "@/hooks/useSpeechInput";
 import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
+import { ExecutionModeSelector } from "./ExecutionModeSelector"; // fork: execution-mode
+import type { ExecutionModeController } from "@/hooks/useExecutionMode"; // fork: execution-mode
 import { SelectorRow } from "./SelectorRow";
 import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
 
@@ -98,6 +100,8 @@ interface Props {
   compactResult?: CompactResultInfo | null;
   toolPreset?: ToolPreset;
   onToolPresetChange?: (preset: ToolPreset) => void;
+  /** fork: execution-mode — drives the mode selector beside the preset dropdown and the Shift+Tab cycle. */
+  executionMode?: ExecutionModeController;
   /** The fresh composer's privacy pick: the session its first prompt creates is memory-only. */
   newSessionEphemeral?: boolean;
   onNewSessionEphemeralChange?: (ephemeral: boolean) => void;
@@ -992,7 +996,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
   onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
-  onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange, newSessionEphemeral, onNewSessionEphemeralChange, liveSessionEphemeral, onEndEphemeralSession,
+  onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange, newSessionEphemeral, onNewSessionEphemeralChange, liveSessionEphemeral, onEndEphemeralSession, executionMode,
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
@@ -2198,6 +2202,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       const hasCurrentArgumentResults = Boolean(currentArgumentSnapshot
         && argumentCompletionSnapshotRef.current === currentArgumentSnapshot
         && argumentCompletions.length > 0);
+      // fork: execution-mode — Shift+Tab cycles the mode while no completion menu is open
+      if (e.key === "Tab" && e.shiftKey && executionMode && !extensionUiOpen && !isComposing
+        && !hasCurrentArgumentResults && !historyMenuOpen && !slashMenuOpen && !atMenuOpen && !hashMenuOpen) {
+        e.preventDefault();
+        void executionMode.cycleMode();
+        return;
+      }
       if (hasCurrentArgumentResults && !extensionUiOpen && !isComposing) {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
@@ -2354,7 +2365,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         }
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, speechSupported, toggleSpeech]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, speechSupported, toggleSpeech, executionMode]
   );
 
   const handleInput = useCallback(() => {
@@ -3788,6 +3799,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 )}
               </div>
             )}
+            {executionMode && <ExecutionModeSelector controller={executionMode} narrow={isMobile} />}
             {!isStreaming && onToolPresetChange && (
               <div ref={toolDropdownRef} style={{
                 // On a phone the menu opens from the strip's right edge, not

@@ -27,6 +27,7 @@ import {
 } from "@/lib/session-view-cache";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
+import { getPreferredExecutionMode, markPlanStartPending } from "./useExecutionMode"; // fork: execution-mode
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
@@ -1165,6 +1166,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       // Undefined means the user never overrode the loadout: omit the field entirely
       // so pi resolves settings.json defaultTools instead of being pinned to ours (#700).
       const toolNames = getToolNamesForPreset(toolPreset);
+      // fork: execution-mode — the stored preference starts the session in that mode when the preset pins nothing
+      const executionMode = toolNames === undefined ? getPreferredExecutionMode() : "default";
       sessionToolsPinnedRef.current = toolNames !== undefined;
       const res = await fetch("/api/agent/new", {
         method: "POST",
@@ -1173,6 +1176,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           cwd: newSessionCwd,
           type: "ensure_session",
           ...(toolNames !== undefined ? { toolNames } : {}),
+          ...(executionMode !== "default" ? { mode: executionMode } : {}), // fork: execution-mode
           ...(selectedModel ? { provider: selectedModel.provider, modelId: selectedModel.modelId } : {}),
           ...(selectedThinkingLevel
             ? { thinkingLevel: selectedThinkingLevel }
@@ -1195,6 +1199,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       };
       const realId = result.sessionId;
       sessionIdRef.current = realId;
+      if (executionMode === "plan") markPlanStartPending(realId); // fork: execution-mode
       createdEphemeralRef.current = newSessionEphemeralRef.current;
       if (createdEphemeralRef.current) setSessionEphemeral(true);
       applyNewSessionStartState(result, selectedModel, selectedThinkingLevel);
@@ -3312,6 +3317,22 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected, setToolPresetState, syncLiveModel]);
 
+  // fork: execution-mode — a switch that rebuilt the wrapper (the Chat-only boundary) reopens
+  // the stream the way `set_tools` does; the mode hook then reads the new wrapper's state.
+  const handleExecutionModeRecreated = useCallback(() => {
+    const sid = sessionIdRef.current;
+    if (!sid) return;
+    cancelEventStreamGrace();
+    closeEvents("rebuilt");
+    setExtensionDialogs([]);
+    setExtensionCustomUis([]);
+    if (sessionPropIdRef.current === sid) maintainEventsConnected(sid);
+    clearSlashCommands();
+    setExtensionStatuses([]);
+    setExtensionWidgets([]);
+    void loadTools(sid);
+  }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected]);
+
   const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16) => {
     const container = scrollContainerRef.current;
     if (!container) return;
@@ -3782,7 +3803,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     cancelEdit: editEntryId ? cancelEdit : undefined,
     addNotice,
     setNoticePaused: setPausedNoticeId,
-    handleToolPresetChange, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadTools, loadSlashCommands, requestArgumentCompletions, loadAllModels, setActiveLeafId, setData, setMessages, loadContext,
+    handleToolPresetChange, handleExecutionModeRecreated, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadTools, loadSlashCommands, requestArgumentCompletions, loadAllModels, setActiveLeafId, setData, setMessages, loadContext,
     scrollToBottom, scrollUserMsgToTop, scrollToMessage,
     dispatch, setAgentRunning, setForkingEntryId,
     bashRunning, pendingBash,

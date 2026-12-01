@@ -1,0 +1,19 @@
+{
+  "harness.executionMode.label": { "en": "Execution mode", "zh-CN": "执行模式", "zh-TW": "執行模式" },
+  "harness.executionMode.cycleHint": { "en": "Shift+Tab cycles modes", "zh-CN": "Shift+Tab 切换模式", "zh-TW": "Shift+Tab 切換模式" },
+  "harness.executionMode.mode.default": { "en": "Default", "zh-CN": "默认", "zh-TW": "預設" },
+  "harness.executionMode.mode.ask": { "en": "Ask", "zh-CN": "询问", "zh-TW": "詢問" },
+  "harness.executionMode.mode.plan": { "en": "Plan", "zh-CN": "计划", "zh-TW": "計畫" },
+  "harness.executionMode.mode.confirm": { "en": "Confirm", "zh-CN": "确认", "zh-TW": "確認" },
+  "harness.executionMode.mode.auto-edit": { "en": "Auto edit", "zh-CN": "自动编辑", "zh-TW": "自動編輯" },
+  "harness.executionMode.mode.full": { "en": "Full", "zh-CN": "完全", "zh-TW": "完全" },
+  "harness.executionMode.desc.default": { "en": "Follows the tool preset, no approval gate", "zh-CN": "按工具预设运行，无审批", "zh-TW": "依工具預設執行，無審批" },
+  "harness.executionMode.desc.ask": { "en": "Read-only tools; bash, Agent and MCP ask first", "zh-CN": "只读工具；bash、Agent 与 MCP 先询问", "zh-TW": "唯讀工具；bash、Agent 與 MCP 先詢問" },
+  "harness.executionMode.desc.plan": { "en": "Read-only plus bash, plan-mode on", "zh-CN": "只读加 bash，计划模式开启", "zh-TW": "唯讀加 bash，計畫模式開啟" },
+  "harness.executionMode.desc.confirm": { "en": "Edits, writes, shell, Agent and MCP ask first", "zh-CN": "编辑、写入、shell、Agent 与 MCP 先确认", "zh-TW": "編輯、寫入、shell、Agent 與 MCP 先確認" },
+  "harness.executionMode.desc.auto-edit": { "en": "Like Confirm, but edits and writes pass", "zh-CN": "同确认，但编辑与写入直接放行", "zh-TW": "同確認，但編輯與寫入直接放行" },
+  "harness.executionMode.desc.full": { "en": "No approval gate", "zh-CN": "无审批", "zh-TW": "無審批" },
+  "harness.executionMode.planUnavailable": { "en": "Needs the @narumitw/pi-plan-mode package", "zh-CN": "需要安装 @narumitw/pi-plan-mode", "zh-TW": "需要安裝 @narumitw/pi-plan-mode" },
+  "harness.executionMode.planActive": { "en": "Plan-mode is on", "zh-CN": "计划模式已开启", "zh-TW": "計畫模式已開啟" },
+  "harness.executionMode.switchFailed": { "en": "Could not switch mode: {error}", "zh-CN": "切换模式失败：{error}", "zh-TW": "切換模式失敗：{error}" }
+}

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { HarnessSettingsLockedError } from "@/lib/harness/harness-settings-file";
+import { getAllowedFileRoots, isFilePathAllowed, isWindowsAbsolutePath } from "@/lib/file-access";
+import { resolveProject } from "@/lib/worktree";
+import { projectIdentityKey } from "@/lib/project-identity";
 import {
   getWorkspaceRoots,
   invalidateAllowedRootsCache,
@@ -15,12 +18,30 @@ import { isRecord } from "@/lib/is-record";
 // in `pi-web-harness.json`). A write also drops lib/file-access.ts's memo of
 // the allowed roots, so a folder just added is browsable at once.
 //   GET    ?projectKey=<key>      → { success: true, data: { roots } }
-//   GET    (no projectKey)        → { success: true, data: { rootsByKey } }
+//   GET    ?cwd=<abs path>        → { success: true, data: { roots, projectKey, projectRoot } } (the project of that folder)
+//   GET    (neither)              → { success: true, data: { rootsByKey } }
 //   PUT    { projectKey, roots }  → { success: true, data: { roots } }; an invalid root is 400
 //   DELETE { projectKey }         → { success: true }
 export async function GET(req: Request) {
   try {
-    const projectKey = new URL(req.url).searchParams.get("projectKey");
+    const params = new URL(req.url).searchParams;
+    const projectKey = params.get("projectKey");
+    const cwd = params.get("cwd");
+    if (projectKey === null && cwd !== null) {
+      // The folder's own project: what the Settings block and the /files page ask for.
+      if (!cwd.startsWith("/") && !isWindowsAbsolutePath(cwd)) {
+        return NextResponse.json({ error: "cwd must be an absolute path" }, { status: 400 });
+      }
+      if (!isFilePathAllowed(cwd, await getAllowedFileRoots())) {
+        return NextResponse.json({ error: "Access denied" }, { status: 403 });
+      }
+      const project = await resolveProject(cwd);
+      const projectKey = projectIdentityKey(project.projectRoot);
+      return NextResponse.json({
+        success: true,
+        data: { roots: getWorkspaceRoots(projectKey), projectKey, projectRoot: project.projectRoot },
+      });
+    }
     if (projectKey === null) {
       return NextResponse.json({ success: true, data: { rootsByKey: listWorkspaceRoots() } });
     }
