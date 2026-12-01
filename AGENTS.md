@@ -1,5 +1,14 @@
 # Pi Web - Development Notes
 
+## Fork scope (mcy2015/pi-web)
+
+This fork is a personal Agent Development Environment (ADE) built on pi, not the light front end upstream describes. Upstream's out-of-scope list (IDE / Git client / multi-pane / editing) does not apply here, but the fork keeps merging upstream, so:
+
+- New features live in fork-local files (`lib/harness/*`, `app/api/harness/**`, `app/api/sessions/[id]/{mode,plan}/route.ts`, the harness components). Upstream files get registration points only (≤ 10 lines each), listed in [docs/fork-upstream-touchpoints.md](docs/fork-upstream-touchpoints.md); re-check that list after every upstream merge and mark each point with a trailing `// fork: <module>` comment.
+- Session state goes in `pi-web:` custom entries; global fork state goes in `~/.pi/pi-web-harness.json`, never in new keys of `~/.pi/pi-web-session-state.json`.
+- Approvals are `tool_call` gate extensions (inline factories for security gates, never `builtin()`), never replacements of pi's built-in tools.
+- Harness layer notes: [docs/agents/harness.md](docs/agents/harness.md). The plan lives outside the repo (`pi-web-ide-plan.zh-CN.md` in the workspace root).
+
 ## Quick Start
 
 ```bash
@@ -56,6 +65,8 @@ app/api/
   sessions/[id]/export/route.ts    GET exported HTML
   sessions/[id]/share/route.ts     GET share state | POST create/refresh the snapshot | DELETE revoke (lib/share-store.ts)
   sessions/[id]/fork/route.ts      POST copy the session's current branch into a new session, { side: true } a side chat, or { cwd } a session whose folder is gone into that folder (never starts an AgentSession)
+  sessions/[id]/mode/route.ts      GET the execution mode { mode, effectiveMode, planEnabled } | PUT { mode } switch it: pin, entry and the /plan start or /plan exit the plan-mode state needs (lib/harness/execution-mode-service)
+  sessions/[id]/plan/route.ts      GET the Plan panel's state { status, planMarkdown?, transition?, planFile? } derived from the branch (lib/harness/plan-state)
   sessions/delete/route.ts         POST { ids } delete sessions and their subagents (a project's Delete all sessions); running ones kept
   sessions/stats/route.ts          POST { ids } each session's tokens, cost, tool calls, active time (the agent switcher's rows)
   sessions/[id]/state/route.ts     GET live wrapper state while running
@@ -80,6 +91,7 @@ app/api/
   open-in-explorer/route.ts        GET availability | POST { cwd } open a folder, or { reveal } show an entry in its folder, in the OS file manager (loopback only)
   files/[...path]/route.ts         GET ?type=list|read|download|meta|preview|watch | POST ?type=upload|upload-check|allow-link|mkdir|move|delete
   file-index/route.ts              GET file list for @-mentions
+  harness/workspace-roots/route.ts GET ?projectKey= a project's extra workspace roots (all of them without the key) | PUT/DELETE set or remove them (lib/harness/workspace-roots)
   git/status/route.ts              GET changed files for a cwd, with per-file additions/deletions vs HEAD
   git/diff/route.ts                GET diff of one changed file
   git/commit/route.ts              POST commit selected changed files, optionally push (fork-local; lib/git-commit)
@@ -136,6 +148,7 @@ lib/
   todo-state.ts             client-safe: newest todo snapshot derived from tool results (built-in envelope + legacy rpiv list)
   bash-written-files.ts     conservative shell parsing: the files a command writes (redirects, tee, touch, mv/cp, sed -i, truncate, dd of=)
   subagent-written-files.ts a settled subagent's written files, fetched from its own transcript and cached per session id
+  harness/                   the fork's harness layer (docs/agents/harness.md): execution-mode-state / execution-mode-service (the `pi-web:execution-mode` entry and mode switches), plan-state (plan-mode status read from the session), harness-settings-file (`~/.pi/agent/pi-web-harness.json`), workspace-roots (extra roots that join the file allow-list)
 components/
   AutomationsConfig.tsx         Settings › Automations: task list with next-run badges, schedule editor (cron/every/at + live preview), prompt, history linking into each run's session
   GitGraphPanel.tsx           the git graph tab's view (lib/git-graph-layout draws the lanes)
@@ -170,6 +183,7 @@ Design decisions and traps live in `docs/agents/`, one note per area. Read every
 - [client-platform.md](docs/agents/client-platform.md): global shortcuts, the mobile keyboard and viewport, the terminal (shell, keys, theme, font size), the completion sound, the launcher. Files: `hooks/useKeyboardShortcuts.ts`, `hooks/useViewportHeight.ts`, `hooks/useAudio.ts`, `lib/done-chime.ts`, `terminalShell()` in `lib/terminal-manager.ts`, `components/TerminalExtraKeys.tsx`, `lib/terminal-extra-keys.ts`, `lib/terminal-theme.ts`, `hooks/useTerminalTheme.ts`, `terminalFontSize()` in `hooks/useChatAppearance.ts`, the keyboard-open CSS, `bin/browser-opener.js`, the browser opening in `bin/pi-web.js`.
 - [channels.md](docs/agents/channels.md): the Telegram channel's outgoing pipeline: rich messages (Bot API 10.1 tables) → Telegram HTML (tables as vertical lists) → plain text; the rich-Markdown underscore trap; the streaming preview's rich finalize. Files: `lib/telegram/bot-api.ts`, `lib/telegram/message-text.ts`, `lib/telegram/rich-send.ts`, `lib/telegram/runtime.ts`, `lib/automations/notify.ts`.
 - [todo.md](docs/agents/todo.md): the built-in todo list: TodoWrite/TodoRead snapshot tools, the details envelope, per-session branch replay, rpiv-todo plugin suppression, client-side snapshot derivation and the read-only panel above the composer. Files: `lib/todo-extension.ts`, `lib/todo-state.ts`, `lib/todo-panel-prefs.ts`, `components/TodoPanel.tsx`, the mounts in `components/ChatWindow.tsx` (which `components/SessionChatPanel.tsx` reuses in its panel) and `components/SharedSessionView.tsx`, `BUILTIN_EXTENSION_NAMES` in `lib/builtin-extensions.ts`, the `extensionsOverride` chain in `lib/rpc-manager.ts`.
+- [harness.md](docs/agents/harness.md): the fork's harness layer: execution modes (the `pi-web:execution-mode` entry, the `tool_call` approval gate), the Plan panel and plan files (the `plan-mode-state` protocol of `@narumitw/pi-plan-mode`, `.pi/plans/`), workspace roots (`~/.pi/pi-web-harness.json`). Files: `lib/harness/*`, `components/ExecutionModeSelector.tsx`, `components/PlanPanel.tsx`, `components/WorkspaceExplorer.tsx`, `components/WorkspaceRootsSettings.tsx`, `app/api/harness/**`, `app/api/sessions/[id]/{mode,plan}/route.ts`, the registration points in `lib/rpc-manager.ts`, `lib/builtin-extensions.ts`, `lib/file-access.ts`, `app/api/file-index/route.ts`, `app/api/agent/new/route.ts`, `components/ChatInput.tsx`, `components/ChatWindow.tsx`, `components/SettingsUi.tsx`.
 
 ---
 

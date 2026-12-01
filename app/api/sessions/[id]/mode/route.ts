@@ -1,0 +1,45 @@
+import { NextResponse } from "next/server";
+import { errorMessage } from "@/lib/errors";
+import { parseExecutionMode } from "@/lib/harness/execution-mode-state";
+import { getSessionExecutionMode, setRpcSessionExecutionMode } from "@/lib/harness/execution-mode-service";
+
+// GET /api/sessions/[id]/mode - the session's execution mode (docs/agents/harness.md)
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  try {
+    const data = await getSessionExecutionMode(id);
+    if (!data) {
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
+    return NextResponse.json({ success: true, data });
+  } catch (error) {
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
+  }
+}
+
+// PUT /api/sessions/[id]/mode  body: { mode }
+export async function PUT(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  try {
+    const { mode: rawMode } = await req.json() as { mode?: unknown };
+    const mode = parseExecutionMode(rawMode);
+    if (mode === undefined) {
+      return NextResponse.json(
+        { error: `Invalid execution mode: ${String(rawMode)}` },
+        { status: 400 },
+      );
+    }
+    const data = await setRpcSessionExecutionMode(id, mode);
+    return NextResponse.json({ success: true, data });
+  } catch (error) {
+    // Read by its field: the service's "Session not found" carries status 404.
+    const status = (error as { status?: number })?.status;
+    return NextResponse.json({ error: errorMessage(error) }, { status: status === 404 ? status : 500 });
+  }
+}

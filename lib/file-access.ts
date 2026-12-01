@@ -1,4 +1,5 @@
 import { getAdditionalAllowedRoots, normalizeSlashes } from "./allowed-roots";
+import { allWorkspaceRoots } from "./harness/workspace-roots";
 import { isExistingPathWithinRoots, isPathWithinRoots } from "./path-security";
 import { listAllSessions } from "./session-reader";
 export { allowFileRoot, normalizeSlashes } from "./allowed-roots";
@@ -29,6 +30,7 @@ export async function getAllowedFileRoots(): Promise<Set<string>> {
   }
 
   for (const root of getAdditionalAllowedRoots()) roots.add(root);
+  for (const root of allWorkspaceRoots()) roots.add(root); // fork: workspace-roots
 
   globalThis.__piAllowedRootsCache = { roots, expiresAt: now + ALLOWED_ROOTS_TTL_MS };
   return roots;
