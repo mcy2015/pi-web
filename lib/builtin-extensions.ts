@@ -20,6 +20,7 @@ import { mayReadProjectConfigNow } from "./project-trust";
 import { PROJECT_SETTINGS_MAX_BYTES, readRegularFileText } from "./regular-file";
 import { errorMessage } from "./errors";
 import { createTodoExtension } from "./todo-extension";
+import { createPlanFilesExtension } from "./harness/plan-files-extension"; // fork: plan-files
 
 // The built-in extensions the pi CLI prepends from a module the SDK does not
 // export (ADR 0006, "Loading"). Normal sessions load them under the CLI's
@@ -271,7 +272,7 @@ export function createMcpExtensionConfigLoader(
 // Whether the settings switch a built-in off
 // ---------------------------------------------------------------------------
 
-export const BUILTIN_EXTENSION_NAMES = ["codemode", "tool-search", "mcp", "todo"] as const;
+export const BUILTIN_EXTENSION_NAMES = ["codemode", "tool-search", "mcp", "todo", "plan-files"] as const;
 export type BuiltinExtensionName = typeof BUILTIN_EXTENSION_NAMES[number];
 
 export interface BuiltinExtensionSwitch {
@@ -519,6 +520,7 @@ export async function createPiWebBuiltinExtensions(
     extensions: [
       builtin("codemode", sandbox.available ? createCodemodeExtension() : unavailableExtension),
       builtin("todo", createTodoExtension()),
+      builtin("plan-files", createPlanFilesExtension()), // fork: plan-files
       ...extensions,
     ],
     mcpHost,
