@@ -11,7 +11,7 @@ import { SUBAGENT_CONTROL_TOOL_NAMES } from "../subagents";
 /** The commands bash may run in `confirm` mode; the ones with arguments that matter have a rule below. */
 export const READ_ONLY_COMMANDS: readonly string[] = [
   "ls", "cat", "head", "tail", "wc", "file", "stat", "du", "df", "which", "echo", "pwd", "whoami",
-  "date", "uname", "env", "grep", "rg", "find", "fd", "tree", "diff", "sed", "awk", "sort", "uniq",
+  "date", "uname", "env", "grep", "rg", "find", "fd", "tree", "diff", "sed", "sort", "uniq",
   "jq", "yq", "ps", "lsof", "netstat", "node", "npm", "gh", "git", "cargo", "go", "dotnet", "python3",
 ];
 
@@ -122,8 +122,8 @@ function isRedirectionAmpersand(command: string, index: number): boolean {
 /**
  * Splits a shell command at `;`, `|`, `&`, `&&`, `||` and newlines (the operators are not kept).
  * Text inside single or double quotes stays whole (`echo "a;rm"` is one segment); a backslash
- * outside quotes escapes the next character; the `&` of `2>&1` and `&>` is not a separator.
- * Whitespace-only segments are dropped.
+ * outside quotes escapes the next character; the `&` of `2>&1` and `&>` and the `|` of bash's
+ * clobber redirect `>|` are not separators. Whitespace-only segments are dropped.
  */
 export function splitShellSegments(command: string): string[] {
   const segments: string[] = [];
@@ -143,6 +143,12 @@ export function splitShellSegments(command: string): string[] {
       continue;
     }
     if (char === "&" && isRedirectionAmpersand(command, index)) {
+      current += char;
+      index += 1;
+      continue;
+    }
+    // `>|`, `>>|`, `&>|`: the `|` belongs to the redirect (`>| cat` writes a file named cat).
+    if (char === "|" && command[index - 1] === ">") {
       current += char;
       index += 1;
       continue;
@@ -172,8 +178,9 @@ const REDIRECT_TARGET = /^>&[0-9]+|^"[^"]*"|^'[^']*'|^[^\s;&|]+/;
 /**
  * The target of every redirection outside quotes: the first word after `>`, `>>`, `&>`, `2>`,
  * `2>>`… . A duplicated descriptor (`2>&1`) has no target and lists nothing; a here-string or
- * heredoc (`<<`, `<<<`) is not a redirection out and lists nothing either. The operators inside
- * single or double quotes do not redirect.
+ * heredoc (`<<`, `<<<`) is not a redirection out and lists nothing either. The `|` of bash's
+ * clobber redirect (`>|`, `>>|`, `&>|`) belongs to the operator and is skipped with it. The
+ * operators inside single or double quotes do not redirect.
  */
 export function redirectTargets(command: string): string[] {
   const targets: string[] = [];
@@ -197,8 +204,9 @@ export function redirectTargets(command: string): string[] {
       continue;
     }
     const rest = command.slice(index);
-    // `2>`, `&>`, `>`, `>>`, `2>>`, `&>>`: an optional descriptor, then `>` or `>>`.
-    const match = /^(?:[0-9]+|&)?>>?/.exec(rest);
+    // `2>`, `&>`, `>`, `>>`, `2>>`, `&>>`: an optional descriptor, then `>` or `>>`, then
+    // optionally the `|` of `>|`.
+    const match = /^(?:[0-9]+|&)?>>?\|?/.exec(rest);
     if (!match || (rest[0] !== ">" && match[0].length < 2)) {
       index += 1;
       continue;
@@ -237,6 +245,16 @@ function refusesFlags(flags: readonly string[]): ArgumentRule {
   return (args) => args.find((arg) => flags.some((flag) => arg === flag || arg.startsWith(`${flag}=`) || (flag.startsWith("-") && !flag.startsWith("--") && arg.startsWith(`${flag}.`))));
 }
 
+/**
+ * Like `refusesFlags`, but a short flag is also refused inside a combined cluster (`-ni` for
+ * `-i`) or with an attached value (`-ibak`, `-ox`), the way getopt reads them; `--flag` matches
+ * itself and `--flag=value`.
+ */
+function refusesFlagsCombined(flags: readonly string[]): ArgumentRule {
+  const patterns = flags.map((flag) => (flag.startsWith("--") ? new RegExp(`^${flag}(?:=|$)`) : new RegExp(`^-[^-]*${flag.slice(1)}`)));
+  return (args) => args.find((arg) => patterns.some((pattern) => pattern.test(arg)));
+}
+
 /** Only these arguments, nothing else. */
 function onlyFlags(flags: readonly string[]): ArgumentRule {
   return (args) => (args.every((arg) => flags.includes(arg)) ? undefined : args[0]);
@@ -264,16 +282,36 @@ function gitGlobalOption(args: readonly string[]): string | undefined {
 
 const GIT_READ_ONLY_SUBCOMMANDS: readonly string[] = ["status", "log", "diff", "show", "rev-parse", "ls-files", "remote", "describe", "blame", "shortlog", "branch", "stash"];
 
-/** `git` whose subcommand reads, and writes nothing: no `--output`, no `-c`/`--exec-path`/`-C` elsewhere. */
+/** Where the subcommand starts: past the global options and `-C`'s argument, at the first word that is not an option. */
+function gitSubcommandIndex(args: readonly string[]): number {
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === "-C") {
+      index += 1;
+      continue;
+    }
+    if (!arg.startsWith("-")) return index;
+  }
+  return -1;
+}
+
+/**
+ * `git` whose subcommand reads, and writes or runs nothing: no `--output`, no `-c`/`--exec-path`/
+ * `-C` elsewhere, no `--ext-diff`/`--textconv` (they run the external drivers the repository
+ * configures). The subcommand is the first non-option word; a read-only name later in the line
+ * (`git commit -m log`) is an argument.
+ */
 const GIT_RULE: ArgumentRule = (args) => {
   const global = gitGlobalOption(args);
   if (global) return global;
-  const subcommandIndex = args.findIndex((arg) => GIT_READ_ONLY_SUBCOMMANDS.includes(arg));
+  const subcommandIndex = gitSubcommandIndex(args);
   if (subcommandIndex === -1) return args[0];
   const subcommand = args[subcommandIndex];
+  if (!GIT_READ_ONLY_SUBCOMMANDS.includes(subcommand)) return subcommand;
   const rest = args.slice(subcommandIndex + 1);
-  const writes = rest.find((arg) => arg === "--output" || arg.startsWith("--output=") || arg.startsWith("-o"));
-  if (writes) return writes;
+  const refused = rest.find((arg) => arg === "--output" || arg.startsWith("--output=") || arg.startsWith("-o")
+    || arg === "--ext-diff" || arg === "--textconv");
+  if (refused) return refused;
   switch (subcommand) {
     case "remote":
       return rest.length === 0 || (rest.length === 1 && (rest[0] === "-v" || rest[0] === "show"))
@@ -298,8 +336,15 @@ const GIT_RULE: ArgumentRule = (args) => {
 
 /** The read-only commands whose arguments decide, as `command -> rule over its arguments`. */
 const ARGUMENT_RULES: ReadonlyMap<string, ArgumentRule> = new Map([
-  ["sed", refusesFlags(["-i", "--in-place"])],
+  ["sed", refusesFlagsCombined(["-i", "-I", "--in-place"])],
   ["find", refusesFlags(["-exec", "-ok", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls", "-execdir", "-okdir"])],
+  ["rg", refusesFlags(["--pre", "--hostname-bin"])],
+  ["fd", refusesFlagsCombined(["-x", "-X", "--exec", "--exec-batch"])],
+  ["tree", refusesFlagsCombined(["-o", "--output"])],
+  ["file", refusesFlagsCombined(["-C"])],
+  ["yq", refusesFlagsCombined(["-i", "--in-place"])],
+  ["sort", refusesFlagsCombined(["-o", "--output", "--compress-program"])],
+  ["uniq", (args) => args[1]],
   ["env", (args) => args[0]],
   ["date", refusesFlags(["-s", "--set"])],
   ["git", GIT_RULE],
@@ -314,7 +359,7 @@ const ARGUMENT_RULES: ReadonlyMap<string, ArgumentRule> = new Map([
     ? undefined : VERSION_ONLY(args))],
 ]);
 
-/** Read-only by name alone: any arguments go (`echo` included; substitution and redirection are checked globally). */
+/** Read-only by name alone: any arguments go (`echo` included; substitution, redirection and `$` are checked globally). */
 const NO_ARGUMENT_RULES: ReadonlySet<string> = new Set(READ_ONLY_COMMANDS.filter((name) => !ARGUMENT_RULES.has(name)));
 
 /** Every read-only command either has an argument rule or is read-only by name alone. */
@@ -333,7 +378,8 @@ function matchesTrustedCheck(segment: string, trustedChecks: readonly string[]):
 /**
  * The one allow path: no `$(`, backtick or `<(` outside quotes; every redirection outside quotes
  * goes to `/dev/null`, `/dev/stdout` or `/dev/stderr`; each segment's command is a read-only
- * command whose arguments pass its rule, or the whole segment is a trusted check (prefix match).
+ * command whose arguments pass its rule, taken literally (no `$` outside single quotes, since an
+ * expansion can complete a refused flag), or the whole segment is a trusted check (prefix match).
  */
 export function classifyShellCommand(
   command: string,
@@ -357,6 +403,10 @@ export function classifyShellCommand(
       return { action: "confirm", reason: name === undefined ? "empty command" : `"${name}" is not a read-only command` };
     }
     const rule = ARGUMENT_RULES.get(name);
+    // `-delete$Z`, `${u:--i}`, `--output$Z=x`: an argument the shell expands is not the one checked.
+    if (rule !== undefined && expandableIndexOf(segment, "$") !== -1) {
+      return { action: "confirm", reason: `${name}: argument contains "$"` };
+    }
     const refused = rule?.(args);
     if (refused !== undefined) return { action: "confirm", reason: `${name}: ${refused}` };
   }

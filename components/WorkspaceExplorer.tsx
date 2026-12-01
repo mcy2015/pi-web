@@ -114,7 +114,9 @@ export const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceEx
 
   // Every tree gets what the page passes; only the project root reports its changes count.
   const passthrough = { onOpenFile, refreshKey, changesCollapsed, fileSearchOpen, onFileSearchOpenChange, showHidden };
-  const roots = extraRoots.filter((root) => root !== cwd);
+  // The same folder written with or without a trailing slash is one tree, not two.
+  const sameFolder = (a: string, b: string) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+  const roots = extraRoots.filter((root) => !sameFolder(root, cwd));
 
   if (roots.length === 0) {
     return <FileExplorer ref={mainRef} cwd={cwd} onChangesCountChange={onChangesCountChange} {...passthrough} />;

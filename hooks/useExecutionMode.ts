@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { getBrowserStorage } from "@/lib/browser-storage";
 import { errorMessage } from "@/lib/errors";
@@ -141,8 +141,8 @@ export interface UseExecutionModeArgs {
   loadSlashCommands?: () => Promise<readonly { name: string }[]>;
   /** The composer's session once its first `/` or prompt created it, before the page shows it. */
   sessionIdRef?: RefObject<string | null>;
-  /** The switch rebuilt the session wrapper: reopen the event stream as after `set_tools`. */
-  onRecreated?: () => void;
+  /** A switch landed: refresh what the session runs with; `recreated` means the wrapper was rebuilt (reopen the stream as after `set_tools`). */
+  onSwitched?: (mode: ExecutionMode, recreated: boolean) => void;
 }
 
 interface RemoteState extends ExecutionModeSessionState {
@@ -172,7 +172,7 @@ async function switchSessionMode(sessionId: string, mode: ExecutionMode): Promis
 }
 
 export function useExecutionMode(args: UseExecutionModeArgs): ExecutionModeController {
-  const { sessionId, isNew, isStreaming, slashCommands, loadSlashCommands, sessionIdRef, onRecreated } = args;
+  const { sessionId, isNew, isStreaming, slashCommands, loadSlashCommands, sessionIdRef, onSwitched } = args;
   const [preferred, setPreferred] = useState<ExecutionMode>(() => getPreferredExecutionMode());
   const [remote, setRemote] = useState<RemoteState | null>(null);
   const [loading, setLoading] = useState(false);
@@ -250,7 +250,7 @@ export function useExecutionMode(args: UseExecutionModeArgs): ExecutionModeContr
     setLoading(true);
     try {
       const result = await switchSessionMode(sid, next);
-      if (result.recreated) onRecreated?.();
+      onSwitched?.(next, result.recreated);
       if (result.planCommand && !result.planCommandSent) {
         await sendAgentCommand(sid, { type: "prompt", message: result.planCommand === "start" ? PLAN_COMMANDS.start : PLAN_COMMANDS.exit });
       }
@@ -261,11 +261,12 @@ export function useExecutionMode(args: UseExecutionModeArgs): ExecutionModeContr
     } finally {
       setLoading(false);
     }
-  }, [sessionId, sessionIdRef, onRecreated]);
+  }, [sessionId, sessionIdRef, onSwitched]);
 
   const cycleMode = useCallback(() => setMode(nextExecutionMode(mode, planAvailable)), [mode, planAvailable, setMode]);
 
-  return {
+  // One object per state change, not per render: the composer is memoized on its props.
+  return useMemo<ExecutionModeController>(() => ({
     mode,
     effectiveMode: remoteMatches ? remote.effectiveMode : mode,
     planEnabled,
@@ -274,5 +275,5 @@ export function useExecutionMode(args: UseExecutionModeArgs): ExecutionModeContr
     cycleMode,
     loading,
     error,
-  };
+  }), [mode, remoteMatches, remote, planEnabled, planAvailable, setMode, cycleMode, loading, error]);
 }

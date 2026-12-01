@@ -27,11 +27,14 @@ export async function PUT(
 ) {
   const { id } = await params;
   try {
-    const { mode: rawMode } = await req.json() as { mode?: unknown };
-    const mode = parseExecutionMode(rawMode);
+    const body = await req.json().catch(() => null) as { mode?: unknown } | null;
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Body must be JSON: { mode }" }, { status: 400 });
+    }
+    const mode = parseExecutionMode(body.mode);
     if (mode === undefined) {
       return NextResponse.json(
-        { error: `Invalid execution mode: ${String(rawMode)}` },
+        { error: `Invalid execution mode: ${String(body.mode)}` },
         { status: 400 },
       );
     }

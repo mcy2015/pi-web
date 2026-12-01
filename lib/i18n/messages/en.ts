@@ -5,6 +5,7 @@ export const enLocale: LocalePlugin = {
   id: "en",
   label: "English",
   messages: {
+    "harness.plan.confirm.exportReady": "Export the plan to a file? Exporting a ready plan also leaves plan mode.",
     "harness.plan.action.discard": "Discard",
     "harness.plan.action.exit": "Exit",
     "harness.plan.action.export": "Export to file",

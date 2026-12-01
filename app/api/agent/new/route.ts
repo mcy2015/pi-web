@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     // fork: execution-mode
     const mode = parseExecutionMode(rawMode);
     if (rawMode !== undefined && mode === undefined) throw new Error(`Invalid execution mode: ${String(rawMode)}`);
-    const pinnedToolNames = toolNames ?? (mode !== undefined ? executionModeToolNames(mode) : undefined);
+    const pinnedToolNames = toolNames ?? (mode !== undefined ? executionModeToolNames(mode) : undefined); // fork: execution-mode
 
     // Must be unique per request: startRpcSession coalesces concurrent callers
     // that share a key onto one session. Date.now() (ms resolution) collides for

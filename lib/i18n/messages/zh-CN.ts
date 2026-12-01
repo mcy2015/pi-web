@@ -5,6 +5,7 @@ export const zhCNLocale: LocalePlugin = {
   id: "zh-CN",
   label: "简体中文",
   messages: {
+    "harness.plan.confirm.exportReady": "导出计划到文件？导出待审计划会同时退出规划模式。",
     "harness.plan.action.discard": "丢弃",
     "harness.plan.action.exit": "退出",
     "harness.plan.action.export": "导出到文件",

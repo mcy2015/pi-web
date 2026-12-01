@@ -5,6 +5,7 @@ export const zhTWLocale: LocalePlugin = {
   id: "zh-TW",
   label: "繁體中文",
   messages: {
+    "harness.plan.confirm.exportReady": "匯出計畫到檔案？匯出待審計畫會同時退出規劃模式。",
     "harness.plan.action.discard": "捨棄",
     "harness.plan.action.exit": "退出",
     "harness.plan.action.export": "匯出至檔案",

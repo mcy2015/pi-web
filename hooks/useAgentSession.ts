@@ -27,7 +27,8 @@ import {
 } from "@/lib/session-view-cache";
 import { clearDraft, getDraft, holdStoredDraft, parkedNewSessionDraftKey, rekeyDraft, restoreDraftSubmission, setDraft, type ChatDraft } from "@/lib/draft-store";
 import { getPreferredToolPreset, setPreferredToolPreset } from "@/lib/tool-preset-preference";
-import { getPreferredExecutionMode, markPlanStartPending } from "./useExecutionMode"; // fork: execution-mode
+import { getPreferredExecutionMode, markPlanStartPending, PLAN_COMMANDS } from "./useExecutionMode"; // fork: execution-mode
+import { executionModeToolNames, type ExecutionMode } from "@/lib/harness/execution-mode-state"; // fork: execution-mode
 import { CONFIGURED_TOOL_PRESET, getPresetFromToolNames, getToolNamesForPreset, type ToolEntry, type ToolPreset } from "@/lib/tool-presets";
 import type { SessionStatsInfo } from "@/lib/pi-types";
 import { mergeSessionStats, type SessionFileStats } from "@/lib/session-stats";
@@ -1199,7 +1200,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       };
       const realId = result.sessionId;
       sessionIdRef.current = realId;
-      if (executionMode === "plan") markPlanStartPending(realId); // fork: execution-mode
+      // A session created as `plan` enters plan-mode before the first prompt goes out; if the
+      // extension is not bound yet, the mode hook sends it once the page shows the session.
+      if (executionMode === "plan") {
+        try {
+          await sendAgentCommand(realId, { type: "prompt", message: PLAN_COMMANDS.start });
+        } catch {
+          markPlanStartPending(realId);
+        }
+      }
       createdEphemeralRef.current = newSessionEphemeralRef.current;
       if (createdEphemeralRef.current) setSessionEphemeral(true);
       applyNewSessionStartState(result, selectedModel, selectedThinkingLevel);
@@ -3317,21 +3326,32 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     }
   }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected, setToolPresetState, syncLiveModel]);
 
-  // fork: execution-mode — a switch that rebuilt the wrapper (the Chat-only boundary) reopens
-  // the stream the way `set_tools` does; the mode hook then reads the new wrapper's state.
-  const handleExecutionModeRecreated = useCallback(() => {
+  // fork: execution-mode — after a switch the composer shows what the session runs with (the
+  // tools, the preset derived from them); a rebuilt wrapper (the Chat-only boundary) also
+  // reopens the stream and re-reads the state the way `set_tools` does.
+  const handleExecutionModeSwitched = useCallback(async (mode: ExecutionMode, recreated: boolean) => {
     const sid = sessionIdRef.current;
     if (!sid) return;
-    cancelEventStreamGrace();
-    closeEvents("rebuilt");
-    setExtensionDialogs([]);
-    setExtensionCustomUis([]);
-    if (sessionPropIdRef.current === sid) maintainEventsConnected(sid);
-    clearSlashCommands();
-    setExtensionStatuses([]);
-    setExtensionWidgets([]);
-    void loadTools(sid);
-  }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected]);
+    sessionToolsPinnedRef.current = executionModeToolNames(mode) !== undefined;
+    if (recreated) {
+      cancelEventStreamGrace();
+      closeEvents("rebuilt");
+      setExtensionDialogs([]);
+      setExtensionCustomUis([]);
+      if (sessionPropIdRef.current === sid) maintainEventsConnected(sid);
+      clearSlashCommands();
+      setExtensionStatuses([]);
+      setExtensionWidgets([]);
+    }
+    const [, state] = await Promise.all([
+      loadTools(sid),
+      recreated ? sendAgentCommand<AgentStateResponse>(sid, { type: "get_state" }) : Promise.resolve(undefined),
+    ]);
+    if (state && sessionHookMountedRef.current && sessionIdRef.current === sid) {
+      setSystemPrompt(state.systemPrompt ?? "");
+      syncLiveModel(state);
+    }
+  }, [cancelEventStreamGrace, clearSlashCommands, closeEvents, loadTools, maintainEventsConnected, syncLiveModel]);
 
   const scrollToMessage = useCallback((element: HTMLElement, viewportOffset = 16) => {
     const container = scrollContainerRef.current;
@@ -3803,7 +3823,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     cancelEdit: editEntryId ? cancelEdit : undefined,
     addNotice,
     setNoticePaused: setPausedNoticeId,
-    handleToolPresetChange, handleExecutionModeRecreated, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadTools, loadSlashCommands, requestArgumentCompletions, loadAllModels, setActiveLeafId, setData, setMessages, loadContext,
+    handleToolPresetChange, handleExecutionModeSwitched, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadTools, loadSlashCommands, requestArgumentCompletions, loadAllModels, setActiveLeafId, setData, setMessages, loadContext, // fork: execution-mode
     scrollToBottom, scrollUserMsgToTop, scrollToMessage,
     dispatch, setAgentRunning, setForkingEntryId,
     bashRunning, pendingBash,

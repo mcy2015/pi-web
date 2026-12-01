@@ -29,6 +29,8 @@ interface PlanAction {
 	id: string;
 	/** The prompt sent, as the composer would. */
 	command: string;
+	/** Per-session command text, when the action names a file. */
+	commandFor?: (sessionId: string) => string;
 	label: string;
 	/** Asked before sending (Phase 1: window.confirm): a message key. */
 	confirm?: string;
@@ -38,13 +40,27 @@ const FINALIZE: PlanAction = { id: "finalize", command: "/plan finalize", label:
 const EXIT: PlanAction = { id: "exit", command: "/plan exit", label: "harness.plan.action.exit" };
 const SAVE: PlanAction = { id: "save", command: "/plan save", label: "harness.plan.action.save" };
 const IMPLEMENT: PlanAction = { id: "implement", command: "/plan implement", label: "harness.plan.action.implement" };
-// The folder, not a file: the extension names the file itself.
-const EXPORT: PlanAction = { id: "export", command: "/plan export .pi/plans/", label: "harness.plan.action.export" };
+// A concrete file: the extension resolves a bare folder to a file named after it, and
+// never overwrites, so the name carries the session and an -export suffix (the built-in
+// plan-files extension owns <date>_<sessionId>.md).
+const EXPORT: PlanAction = {
+	id: "export",
+	command: "/plan export",
+	commandFor: (sessionId) => `/plan export .pi/plans/${planExportFileName(sessionId)}`,
+	label: "harness.plan.action.export",
+};
 const FRESH: PlanAction = { id: "fresh", command: "/plan", label: "harness.plan.action.fresh" };
 const SHOW: PlanAction = { id: "show", command: "/plan show", label: "harness.plan.action.show" };
-// `/plan exit` drops a kept plan, so it asks first.
+// `/plan exit` drops a kept plan, so it asks first; exporting a ready plan leaves plan mode too.
 const EXIT_READY: PlanAction = { ...EXIT, id: "exit-ready", confirm: "harness.plan.confirm.exit" };
 const DISCARD: PlanAction = { id: "discard", command: "/plan exit", label: "harness.plan.action.discard", confirm: "harness.plan.confirm.discard" };
+const EXPORT_READY: PlanAction = { ...EXPORT, id: "export-ready", confirm: "harness.plan.confirm.exportReady" };
+
+/** `<YYYY-MM-DD local>_<sessionId>-export.md`. */
+export function planExportFileName(sessionId: string, date: Date = new Date()): string {
+	const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+	return `${day}_${sessionId}-export.md`;
+}
 
 /** What the panel offers per status, in order; off and unknown offer nothing. */
 export function planActions(status: PlanStatus): PlanAction[] {
@@ -52,9 +68,9 @@ export function planActions(status: PlanStatus): PlanAction[] {
 		case "planning":
 			return [FINALIZE, EXIT];
 		case "ready":
-			return [SAVE, IMPLEMENT, EXPORT, FRESH, EXIT_READY];
+			return [SAVE, IMPLEMENT, EXPORT_READY, FRESH, EXIT_READY];
 		case "saved":
-			return [IMPLEMENT, SHOW, DISCARD];
+			return [IMPLEMENT, EXPORT, SHOW, DISCARD];
 		case "implementing":
 			return [SHOW];
 		default:
@@ -305,7 +321,8 @@ export function PlanPanel({ sessionId, onOpenFile, refreshKey, cwd }: PlanPanelP
 		// The reads do not wait on the command: one the extension handles settles
 		// at once, while one that starts a run (implement) answers when the run
 		// ends, and the state moves long before that.
-		const sent = sendAgentCommand(sessionId, { type: "prompt", message: action.command });
+		const message = action.commandFor ? action.commandFor(sessionId) : action.command;
+		const sent = sendAgentCommand(sessionId, { type: "prompt", message });
 		refresh();
 		window.setTimeout(refresh, ACTION_SETTLE_MS);
 		try {

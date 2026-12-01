@@ -43,7 +43,8 @@ function latestPlanEnabled(entries: readonly SessionEntry[]): boolean | undefine
 
 /**
  * The `/plan` command a switch to `next` needs, or undefined when plan-mode's own state
- * already matches. `/plan exit` is sent only while plan-mode is on: its handler drops the
+ * already matches. A session that never touched plan-mode has nothing on, so switching to
+ * `plan` starts it. `/plan exit` is sent only while plan-mode is on: its handler drops the
  * saved plan and any implementation in flight, so a session that merely holds a saved plan
  * (`enabled === false`) is never exited.
  */
@@ -51,8 +52,7 @@ export function planTransitionCommand(
   entries: readonly SessionEntry[],
   next: ExecutionMode,
 ): PlanTransitionCommand | undefined {
-  const enabled = latestPlanEnabled(entries);
-  if (enabled === undefined) return undefined;
+  const enabled = latestPlanEnabled(entries) ?? false;
   if (next === "plan") return enabled ? undefined : "start";
   return enabled ? "exit" : undefined;
 }
@@ -123,6 +123,31 @@ function sameToolNames(current: readonly string[] | undefined, next: readonly st
   return a.length === b.length && a.every((name, index) => name === b[index]);
 }
 
+export interface NextToolPin {
+  /** Whether `setRpcSessionTools` has to run at all. */
+  apply: boolean;
+  /** The selection to apply when `apply` is true; `undefined` retracts the pin. */
+  toolNames: string[] | undefined;
+}
+
+/**
+ * The tool pin a switch applies. A mode that pins something gets its pin applied whenever
+ * the session's selection differs. A mode that pins nothing (`default`, `confirm`,
+ * `auto-edit`, `full`) releases only the pin the previous mode set: a preset the user
+ * chose for the session stays, as it would had the mode never been touched.
+ */
+export function nextToolPin(
+  previousMode: ExecutionMode | undefined,
+  selection: readonly string[] | undefined,
+  next: ExecutionMode,
+): NextToolPin {
+  const nextPin = executionModeToolNames(next);
+  if (nextPin !== undefined) return { apply: !sameToolNames(selection, nextPin), toolNames: nextPin };
+  const previousPin = previousMode === undefined ? undefined : executionModeToolNames(previousMode);
+  if (previousPin !== undefined && sameToolNames(selection, previousPin)) return { apply: true, toolNames: undefined };
+  return { apply: false, toolNames: undefined };
+}
+
 /** Append the entry where the session reads from: its live manager, else its file. */
 function appendModeEntry(sessionId: string, mode: ExecutionMode, filePath: string | undefined): void {
   const live = getLiveRpcSession(sessionId);
@@ -159,9 +184,9 @@ export async function setRpcSessionExecutionMode(
   const planCommand = planTransitionCommand(read.entries, mode);
 
   let recreated = false;
-  const toolNames = executionModeToolNames(mode);
-  if (!sameToolNames(readSessionToolSelection(read.entries), toolNames)) {
-    recreated = (await setRpcSessionTools(sessionId, read.filePath, toolNames)).recreated;
+  const pin = nextToolPin(readSessionExecutionMode(read.entries), readSessionToolSelection(read.entries), mode);
+  if (pin.apply) {
+    recreated = (await setRpcSessionTools(sessionId, read.filePath, pin.toolNames)).recreated;
   }
 
   appendModeEntry(sessionId, mode, read.filePath);

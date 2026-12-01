@@ -329,7 +329,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     dismissCompactError,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleExecutionModeRecreated, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels, scrollUserMsgToTop,
+    handleToolPresetChange, handleExecutionModeSwitched, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels, scrollUserMsgToTop, // fork: execution-mode
     loadContext, activeLeafId, scrollToBottom, scrollToMessage,
     sessionEphemeral, newSessionEphemeral, handleNewSessionEphemeralChange,
   } = useAgentSession({
@@ -929,7 +929,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     slashCommands,
     loadSlashCommands,
     sessionIdRef,
-    onRecreated: handleExecutionModeRecreated,
+    onSwitched: handleExecutionModeSwitched,
   });
   const chatInputElement = (
     <ChatInput
