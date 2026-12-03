@@ -71,6 +71,8 @@ export interface ExecutionModeSessionState {
 
 /** A switch's reply: what `PUT /api/sessions/[id]/mode` did. */
 export interface ExecutionModeSwitchResult extends ExecutionModeSessionState {
+  /** The session to talk to afterwards; a rebuilt wrapper can come back under a new id. */
+  sessionId: string;
   /** The pin rebuilt the session wrapper (the Chat-only boundary): the client reopens its stream, as after `set_tools`. */
   recreated: boolean;
   /** The `/plan` command the switch called for, absent when none was needed. */
@@ -142,7 +144,7 @@ export interface UseExecutionModeArgs {
   /** The composer's session once its first `/` or prompt created it, before the page shows it. */
   sessionIdRef?: RefObject<string | null>;
   /** A switch landed: refresh what the session runs with; `recreated` means the wrapper was rebuilt (reopen the stream as after `set_tools`). */
-  onSwitched?: (mode: ExecutionMode, recreated: boolean) => void;
+  onSwitched?: (mode: ExecutionMode, recreated: boolean, sessionId: string) => void;
 }
 
 interface RemoteState extends ExecutionModeSessionState {
@@ -250,12 +252,13 @@ export function useExecutionMode(args: UseExecutionModeArgs): ExecutionModeContr
     setLoading(true);
     try {
       const result = await switchSessionMode(sid, next);
-      onSwitched?.(next, result.recreated);
+      const activeId = result.sessionId || sid;
+      onSwitched?.(next, result.recreated, activeId);
       if (result.planCommand && !result.planCommandSent) {
-        await sendAgentCommand(sid, { type: "prompt", message: result.planCommand === "start" ? PLAN_COMMANDS.start : PLAN_COMMANDS.exit });
+        await sendAgentCommand(activeId, { type: "prompt", message: result.planCommand === "start" ? PLAN_COMMANDS.start : PLAN_COMMANDS.exit });
       }
-      const state = await readSessionMode(sid);
-      setRemote({ sessionId: sid, ...state });
+      const state = await readSessionMode(activeId);
+      setRemote({ sessionId: activeId, ...state });
     } catch (e) {
       setError(errorMessage(e));
     } finally {

@@ -6,7 +6,7 @@ import {
   resolveSessionPath,
 } from "../session-reader";
 import { getLiveRpcSession, setRpcSessionTools } from "../rpc-manager";
-import { readSessionToolSelection } from "../session-tool-selection";
+import { appendClearedSessionToolSelection, readSessionToolSelection } from "../session-tool-selection";
 import type { SessionEntry } from "../types";
 import {
   appendSessionExecutionMode,
@@ -107,6 +107,8 @@ export async function getSessionExecutionMode(
 
 export interface SetExecutionModeResult {
   mode: ExecutionMode;
+  /** The session to talk to afterwards: a rebuilt wrapper may have come back under a new id. */
+  sessionId: string;
   /** True when the pin rebuilt the session wrapper (the Chat-only boundary): the client reopens its stream, as after `set_tools`. */
   recreated: boolean;
   /** The `/plan` command the switch called for, absent when none was needed. */
@@ -184,15 +186,28 @@ export async function setRpcSessionExecutionMode(
   const planCommand = planTransitionCommand(read.entries, mode);
 
   let recreated = false;
+  let effectiveId = sessionId;
   const pin = nextToolPin(readSessionExecutionMode(read.entries), readSessionToolSelection(read.entries), mode);
   if (pin.apply) {
-    recreated = (await setRpcSessionTools(sessionId, read.filePath, pin.toolNames)).recreated;
+    const live = getLiveRpcSession(sessionId);
+    if (live?.ephemeral && pin.toolNames === undefined) {
+      // An ephemeral session never rebuilds, so setRpcSessionTools keeps its tools when asked
+      // to clear a pin (rpc-manager.ts); the configured defaults are applied in place instead,
+      // and the cleared entry keeps the session's record honest.
+      live.setActiveToolSelection(live.inner.settingsManager.getDefaultTools() ?? []);
+      appendClearedSessionToolSelection(live.inner.sessionManager);
+    } else {
+      const applied = await setRpcSessionTools(sessionId, read.filePath, pin.toolNames);
+      recreated = applied.recreated;
+      effectiveId = applied.sessionId;
+    }
   }
 
-  appendModeEntry(sessionId, mode, read.filePath);
+  // A rebuilt wrapper was opened afresh: its entry goes to the live manager, not the old file path.
+  appendModeEntry(effectiveId, mode, recreated ? undefined : read.filePath);
 
-  const live = getLiveRpcSession(sessionId);
-  if (!planCommand || !live) return { mode, recreated, planCommand, planCommandSent: false };
+  const live = getLiveRpcSession(effectiveId);
+  if (!planCommand || !live) return { mode, sessionId: effectiveId, recreated, planCommand, planCommandSent: false };
   await live.send({ type: "prompt", message: planCommand === "start" ? "/plan start" : "/plan exit" });
-  return { mode, recreated, planCommand, planCommandSent: true };
+  return { mode, sessionId: effectiveId, recreated, planCommand, planCommandSent: true };
 }

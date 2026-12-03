@@ -3329,9 +3329,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // fork: execution-mode — after a switch the composer shows what the session runs with (the
   // tools, the preset derived from them); a rebuilt wrapper (the Chat-only boundary) also
   // reopens the stream and re-reads the state the way `set_tools` does.
-  const handleExecutionModeSwitched = useCallback(async (mode: ExecutionMode, recreated: boolean) => {
-    const sid = sessionIdRef.current;
+  const handleExecutionModeSwitched = useCallback(async (mode: ExecutionMode, recreated: boolean, activeId?: string) => {
+    const sid = activeId || sessionIdRef.current;
     if (!sid) return;
+    // A rebuilt wrapper may have come back under a new id: what follows talks to that one.
+    sessionIdRef.current = sid;
     sessionToolsPinnedRef.current = executionModeToolNames(mode) !== undefined;
     if (recreated) {
       cancelEventStreamGrace();
