@@ -40,6 +40,7 @@ import { contentDisposition } from "@/lib/content-disposition";
 import { frameAncestorsDirective } from "@/lib/frame-ancestors";
 import { errorMessage } from "@/lib/errors";
 import { createDirectory, deleteEntry, FileManageError, moveEntry, resolveManagedDirectory } from "@/lib/file-manage";
+import { FileWriteError, writeFileContent } from "@/lib/harness/file-write"; // fork: file-write
 
 const FILE_REQUEST_TYPES = ["list", "read", "download", "meta", "preview", "watch"] as const;
 type FileRequestType = typeof FILE_REQUEST_TYPES[number];
@@ -180,6 +181,7 @@ export async function POST(
     const type = request.nextUrl.searchParams.get("type") ?? "upload";
     if (type === "allow-link") return allowLinkedDirectory(request, segments);
     if (MANAGE_TYPES.has(type)) return manageEntry(request, segments, type);
+    if (type === "write") return writeFileEntry(request, segments); // fork: file-write
 
     const uploadDirectory = await getUploadDirectory(segments);
     if ("response" in uploadDirectory) return uploadDirectory.response;
@@ -755,5 +757,28 @@ export async function GET(
     });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
+  }
+}
+
+// fork: file-write — the editor's save: body { content, expectedVersion? }, the
+// version `/api/files` meta last reported, so a file changed on disk since is a
+// 409 and not silently overwritten. The write itself is `lib/harness/file-write.ts`.
+async function writeFileEntry(request: NextRequest, segments: string[]): Promise<NextResponse> {
+  if (!hasJsonContentType(request)) return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415 });
+  const body = await request.json().catch(() => null) as { content?: unknown; expectedVersion?: unknown } | null;
+  if (typeof body?.content !== "string") return NextResponse.json({ error: "content must be a string" }, { status: 400 });
+  try {
+    const data = writeFileContent({
+      path: filePathFromApiSegments(segments),
+      content: body.content,
+      expectedVersion: typeof body.expectedVersion === "string" ? body.expectedVersion : undefined,
+      allowedRoots: await getAllowedFileRoots(),
+    });
+    return NextResponse.json({ success: true, data });
+  } catch (error) {
+    if (error instanceof FileWriteError) {
+      return NextResponse.json({ error: error.message, currentVersion: error.currentVersion }, { status: error.status });
+    }
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   }
 }
