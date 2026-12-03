@@ -13,6 +13,7 @@ import { hunkPatch, splitHunks } from "@/lib/review-patch";
 import type { GitFileStatus } from "@/lib/git-types";
 import { interpolateMessage } from "@/lib/i18n/format";
 import type { TranslationParams } from "@/lib/i18n/types";
+import { RefreshIcon } from "./SidebarIcons";
 import reviewMessages from "@/lib/harness/i18n-review.json";
 
 // The /review page: the working tree's changes in a left column, grouped as
@@ -48,8 +49,10 @@ const BUTTON_STYLE: CSSProperties = {
 const PRESSED_STYLE: CSSProperties = { ...BUTTON_STYLE, borderColor: "var(--accent)", color: "var(--accent)" };
 const DISABLED_STYLE: CSSProperties = { ...BUTTON_STYLE, opacity: 0.5, cursor: "default" };
 
+// The file tree's own status colors (components/FileExplorer.tsx GIT_STATUS_COLORS), so the same
+// change reads the same in the tree and here.
 const BADGE_COLORS: Record<string, string> = {
-  A: "#4ade80", D: "#f87171", R: "#c084fc", M: "var(--accent)", "?": "#eab308", "!": "#f87171",
+  A: "#4ade80", D: "#f87171", R: "#60a5fa", M: "#d6a84b", "?": "#4ade80", "!": "#f87171",
 };
 
 // Prism language ids (lib/prism-languages.ts registers them all) by file extension.
@@ -144,25 +147,59 @@ export function ReviewView({ cwd, review }: { cwd: string; review: ReviewState }
     <div style={{ height: "100dvh", display: "flex", flexDirection: "column", background: "var(--bg)" }}>
       <header
         style={{
-          display: "flex", alignItems: "center", gap: 12, flexShrink: 0,
+          display: "flex", alignItems: "center", gap: 4, flexShrink: 0,
           height: `calc(${TOP_BAR_HEIGHT}px + env(safe-area-inset-top))`,
-          padding: "env(safe-area-inset-top) 12px 0 12px",
+          padding: "env(safe-area-inset-top) 8px 0 4px",
           background: "var(--bg-panel)", borderBottom: "1px solid var(--border)",
         }}
       >
-        <span style={{ fontSize: 13, fontWeight: 600, flexShrink: 0 }}>{tr("harness.review.title")}</span>
-        <span title={cwd} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--text-dim)" }}>
+        <Link
+          href="/"
+          title={tr("harness.review.title")}
+          aria-label={tr("harness.review.title")}
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "center",
+            width: 28, height: 28, borderRadius: 7, flexShrink: 0,
+            color: "var(--text-muted)", textDecoration: "none", cursor: "pointer",
+            fontSize: 15, lineHeight: 1, transition: "background 0.12s, color 0.12s",
+          }}
+          onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; }}
+          onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = "var(--text-muted)"; }}
+        >
+          ←
+        </Link>
+        <span
+          title={cwd}
+          style={{
+            flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+            fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--text-muted)", padding: "0 6px",
+          }}
+        >
           {cwd}
         </span>
         {status && files.length > 0 && (
-          <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 12 }}>
+          <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 12, padding: "0 6px" }}>
             <span style={{ color: "#4ade80" }}>+{status.additions}</span>
             {" "}
             <span style={{ color: "#f87171" }}>−{status.deletions}</span>
           </span>
         )}
-        <button type="button" onClick={() => void review.refresh()} disabled={review.loading} style={review.loading ? DISABLED_STYLE : BUTTON_STYLE}>
-          {tr("harness.review.refresh")}
+        <button
+          type="button"
+          onClick={() => void review.refresh()}
+          disabled={review.loading}
+          title={tr("harness.review.refresh")}
+          aria-label={tr("harness.review.refresh")}
+          style={{
+            display: "flex", alignItems: "center", justifyContent: "center",
+            width: 28, height: 28, borderRadius: 7, flexShrink: 0, padding: 0,
+            background: "none", border: "none", color: review.loading ? "var(--text-dim)" : "var(--text-muted)", cursor: "pointer",
+            transition: "background 0.12s, color 0.12s",
+          }}
+          onMouseEnter={(event) => { event.currentTarget.style.background = "var(--bg-hover)"; event.currentTarget.style.color = "var(--text)"; }}
+          onMouseLeave={(event) => { event.currentTarget.style.background = "none"; event.currentTarget.style.color = review.loading ? "var(--text-dim)" : "var(--text-muted)"; }}
+        >
+          <RefreshIcon size={16} />
         </button>
       </header>
       <div style={{ flex: 1, display: "flex", minHeight: 0 }}>
@@ -175,10 +212,10 @@ export function ReviewView({ cwd, review }: { cwd: string; review: ReviewState }
           )}
           {GROUPS.map((group) => groups[group].length === 0 ? null : (
             <section key={group} data-review-group={group}>
-              <h3 style={{ margin: 0, padding: "10px 12px 4px", fontSize: 11, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--text-dim)" }}>
+              <h3 style={{ margin: 0, padding: "8px 12px 2px", fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>
                 {tr(`harness.review.groups.${group}`)}
                 {" "}
-                <span style={{ fontWeight: 400 }}>{groups[group].length}</span>
+                <span style={{ fontWeight: 400, color: "var(--text-dim)" }}>{groups[group].length}</span>
               </h3>
               {groups[group].map((file) => (
                 <FileRow
@@ -239,14 +276,14 @@ function FileRow({ file, cwd, selected, onSelect }: { file: GitFileStatus; cwd: 
       aria-current={selected ? "true" : undefined}
       title={file.filePath}
       style={{
-        display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "5px 12px", border: "none",
+        display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "0 12px", height: "var(--row-height, 28px)", border: "none",
         background: selected ? "var(--bg-selected)" : "none", color: "var(--text)", cursor: "pointer", textAlign: "left", fontSize: 12,
       }}
     >
       <span aria-label={file.status} style={{ flexShrink: 0, width: 14, textAlign: "center", fontFamily: "var(--font-mono)", fontSize: 11, fontWeight: 700, color: BADGE_COLORS[badge] ?? "var(--text-muted)" }}>
         {badge}
       </span>
-      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--font-mono)" }}>
+      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {label}
       </span>
       {(additions > 0 || deletions > 0) && (

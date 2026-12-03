@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactElement } from "react";
 import type { Extension } from "@codemirror/state";
 import { Annotation, Compartment, EditorState } from "@codemirror/state";
 import { EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers } from "@codemirror/view";
-import { defaultHighlightStyle, HighlightStyle, bracketMatching, foldGutter, indentOnInput, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { tags } from "@lezer/highlight";
@@ -78,21 +78,42 @@ const REASON_KEYS: Record<string, string> = { binary: "binary", "too-large": "to
  */
 const externalChange = Annotation.define<boolean>();
 
-/** Token colors for the dark theme; the light one is CodeMirror's default. */
-const darkHighlight = HighlightStyle.define([
-  { tag: tags.keyword, color: "#c678dd" },
-  { tag: [tags.string, tags.special(tags.string)], color: "#98c379" },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: "#d19a66" },
-  { tag: tags.comment, color: "#7f848e", fontStyle: "italic" },
-  { tag: [tags.function(tags.variableName), tags.definition(tags.variableName), tags.local(tags.variableName)], color: "#61afef" },
-  { tag: [tags.typeName, tags.className], color: "#e5c07b" },
-  { tag: tags.propertyName, color: "#e06c75" },
-  { tag: tags.meta, color: "#61afef" },
-  { tag: tags.link, color: "#61afef", textDecoration: "underline" },
+/**
+ * Token colors that follow the viewer's Prism themes (`vs` light, `vscDarkPlus` dark), so the
+ * same file reads the same in both. An editor that is dark is a different theme, not a different file.
+ */
+const lightHighlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.bool, tags.null, tags.atom, tags.modifier], color: "#0000ff" },
+  { tag: [tags.string, tags.special(tags.string)], color: "#a31515" },
+  { tag: [tags.number], color: "#098658" },
+  { tag: tags.comment, color: "#008000", fontStyle: "italic" },
+  { tag: [tags.function(tags.variableName), tags.definition(tags.variableName), tags.function(tags.propertyName)], color: "#795e26" },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: "#267f99" },
+  { tag: [tags.variableName, tags.definition(tags.typeName), tags.propertyName], color: "#001080" },
+  { tag: [tags.meta, tags.annotation], color: "#795e26" },
+  { tag: tags.link, color: "#0000ff", textDecoration: "underline" },
   { tag: tags.heading, fontWeight: "bold" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strong, fontWeight: "bold" },
 ]);
+const darkHighlight = HighlightStyle.define([
+  { tag: [tags.keyword, tags.bool, tags.null, tags.atom, tags.modifier], color: "#569cd6" },
+  { tag: [tags.string, tags.special(tags.string)], color: "#ce9178" },
+  { tag: [tags.number], color: "#b5cea8" },
+  { tag: tags.comment, color: "#6a9955", fontStyle: "italic" },
+  { tag: [tags.function(tags.variableName), tags.definition(tags.variableName), tags.function(tags.propertyName)], color: "#dcdcaa" },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: "#4ec9b0" },
+  { tag: [tags.variableName, tags.definition(tags.typeName), tags.propertyName], color: "#9cdcfe" },
+  { tag: [tags.meta, tags.annotation], color: "#dcdcaa" },
+  { tag: tags.link, color: "#569cd6", textDecoration: "underline" },
+  { tag: tags.heading, fontWeight: "bold" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strong, fontWeight: "bold" },
+]);
+
+/** The viewer's text style (components/FileViewer.tsx FILE_CODE_STYLE), so a file reads the same edited or not. */
+const CODE_FONT_SIZE = 13;
+const CODE_LINE_HEIGHT = 1.6;
 
 /** The editor's colors, all from the app's CSS variables so the theme follows the rest of the page. */
 function editorTheme(dark: boolean): Extension {
@@ -102,12 +123,28 @@ function editorTheme(dark: boolean): Extension {
         height: "100%",
         backgroundColor: "var(--bg)",
         color: "var(--text)",
-        fontSize: "var(--chat-content-font-size, 14px)",
-        border: "1px solid var(--border)",
+        fontSize: `${CODE_FONT_SIZE}px`,
       },
-      ".cm-scroller": { fontFamily: "var(--font-mono-font), var(--font-mono), monospace", lineHeight: "1.5" },
-      ".cm-content": { caretColor: "var(--accent)" },
-      ".cm-gutters": { backgroundColor: "var(--bg-panel)", color: "var(--text-dim)", border: "none", borderRight: "1px solid var(--border)" },
+      ".cm-scroller": {
+        fontFamily: "var(--font-mono)",
+        fontWeight: "var(--font-mono-weight)",
+        lineHeight: String(CODE_LINE_HEIGHT),
+      },
+      ".cm-content": { caretColor: "var(--accent)", padding: "2px 0" },
+      ".cm-line": { padding: "0 8px" },
+      // The viewer's line-number column (FILE_LINE_NUMBER_STYLE): 11px, tabular, 48px wide.
+      ".cm-gutters": {
+        backgroundColor: "var(--bg-panel)",
+        color: "var(--text-dim)",
+        border: "none",
+        borderRight: "1px solid var(--border)",
+        fontFamily: "var(--font-mono)",
+        fontWeight: "var(--font-mono-weight)",
+        fontSize: "11px",
+        fontVariantNumeric: "tabular-nums",
+        lineHeight: `${CODE_FONT_SIZE * CODE_LINE_HEIGHT}px`,
+      },
+      ".cm-lineNumbers .cm-gutterElement": { minWidth: "28px", padding: "0 10px" },
       ".cm-activeLine": { backgroundColor: "var(--bg-hover)" },
       ".cm-activeLineGutter": { backgroundColor: "var(--bg-hover)", color: "var(--text)" },
       "&.cm-focused": { outline: "none" },
@@ -183,7 +220,6 @@ function CodeMirrorHost({ filePath, editor }: { filePath: string; editor: FileEd
         doc: openingText.current,
         extensions: [
           lineNumbers(),
-          foldGutter(),
           highlightActiveLine(),
           drawSelection(),
           bracketMatching(),
@@ -245,7 +281,7 @@ function CodeMirrorHost({ filePath, editor }: { filePath: string; editor: FileEd
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    view.dispatch({ effects: compartments.theme.reconfigure([editorTheme(isDark), syntaxHighlighting(isDark ? darkHighlight : defaultHighlightStyle)]) });
+    view.dispatch({ effects: compartments.theme.reconfigure([editorTheme(isDark), syntaxHighlighting(isDark ? darkHighlight : lightHighlight)]) });
   }, [isDark, compartments.theme]);
 
   // The hook's text is the buffer. A change that did not come from typing (reload, a restored draft, discard) replaces the doc.
@@ -335,6 +371,51 @@ export function FileEditorOverlay({
   return <div className="file-editor-overlay" style={{ display: "flex", flexDirection: "column", flexShrink: 0 }}>{bars}</div>;
 }
 
+/** The viewer's toolbar line for a file: language, line count, size (components/FileViewer.tsx formats the same way). */
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** The language name the viewer's meta would carry, from the extension alone. */
+export function languageNameForPath(filePath: string): string {
+  const extension = filePath.toLowerCase().split(".").pop() ?? "";
+  const names: Record<string, string> = {
+    ts: "typescript", tsx: "typescript", mts: "typescript", cts: "typescript", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript",
+    json: "json", jsonc: "json", md: "markdown", markdown: "markdown", py: "python", css: "css", html: "html", htm: "html", yaml: "yaml", yml: "yaml",
+  };
+  return names[extension] ?? "text";
+}
+
+const toolbarStyle: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  padding: "5px 12px",
+  borderBottom: "1px solid var(--border)",
+  fontSize: 11,
+  color: "var(--text-dim)",
+  background: "var(--bg)",
+  flexShrink: 0,
+};
+
+/** The file's line above the editor: the same `file-viewer-toolbar` the read-only viewer shows. */
+function FileEditorToolbar({ filePath, text }: { filePath: string; text: string }): ReactElement {
+  const size = useMemo(() => new TextEncoder().encode(text).length, [text]);
+  // As the viewer counts them (components/FileViewer.tsx splits the text): a trailing newline ends a line.
+  const lines = text.split("\n").length;
+  const metadata = `${languageNameForPath(filePath)} · ${lines} lines · ${formatSize(size)}`;
+  return (
+    <div className="file-viewer-toolbar" style={toolbarStyle} data-testid="file-editor-toolbar">
+      <span className="file-viewer-path" style={{ fontFamily: "var(--font-mono)", color: "var(--text)" }} title={filePath}>
+        {filePath.split(/[\\/]/).pop()}
+      </span>
+      <span className="file-viewer-meta" title={metadata}>{metadata}</span>
+    </div>
+  );
+}
+
 /**
  * The file's buffer in CodeMirror 6, driven by `useFileEditor`: the hook owns
  * the state, this component renders it and forwards what the user does. It
@@ -348,6 +429,7 @@ export default function FileEditor({ filePath, editor, className }: FileEditorPr
   const showEditor = state.status !== "loading" || state.text !== "";
   return (
     <div className={className ? `file-editor ${className}` : "file-editor"} style={rootStyle}>
+      <FileEditorToolbar filePath={filePath} text={state.text} />
       <FileEditorOverlay
         state={state}
         onSave={() => { void editor.save(); }}
