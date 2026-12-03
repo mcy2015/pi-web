@@ -92,6 +92,7 @@ app/api/
   files/[...path]/route.ts         GET ?type=list|read|download|meta|preview|watch | POST ?type=upload|upload-check|allow-link|mkdir|move|delete
   file-index/route.ts              GET file list for @-mentions
   harness/workspace-roots/route.ts GET ?cwd= (or ?projectKey=) a project's extra workspace roots with its projectKey (all of them without either) | PUT/DELETE set or remove them (lib/harness/workspace-roots)
+  harness/review/route.ts       GET ?cwd&path&hunks=1 the file's worktree hunks { patch, hunks } | POST { cwd, path, action: stage|unstage|discard|discardHunk, hunkIndex?, confirm? } (lib/harness/git-review)
   git/status/route.ts              GET changed files for a cwd, with per-file additions/deletions vs HEAD
   git/diff/route.ts                GET diff of one changed file
   git/commit/route.ts              POST commit selected changed files, optionally push (fork-local; lib/git-commit)
@@ -148,7 +149,9 @@ lib/
   todo-state.ts             client-safe: newest todo snapshot derived from tool results (built-in envelope + legacy rpiv list)
   bash-written-files.ts     conservative shell parsing: the files a command writes (redirects, tee, touch, mv/cp, sed -i, truncate, dd of=)
   subagent-written-files.ts a settled subagent's written files, fetched from its own transcript and cached per session id
-  harness/                   the fork's harness layer (docs/agents/harness.md): execution-mode-state / execution-mode-service (the `pi-web:execution-mode` entry and mode switches), execution-mode-policy / execution-mode-extension (the `tool_call` approval gate), plan-state (plan-mode status read from the session), harness-settings-file (`~/.pi/agent/pi-web-harness.json`), workspace-roots + workspace-index (extra roots that join the file allow-list and the `@` index), plan-files-extension (the built-in that writes approved plans to <cwd>/.pi/plans/), i18n-*.json (UI copy merged into the locale packages by scripts/merge-harness-i18n.mjs)
+  harness/                   the fork's harness layer (docs/agents/harness.md): execution-mode-state / execution-mode-service (the `pi-web:execution-mode` entry and mode switches), execution-mode-policy / execution-mode-extension (the `tool_call` approval gate), plan-state (plan-mode status read from the session), harness-settings-file (`~/.pi/agent/pi-web-harness.json`), workspace-roots + workspace-index (extra roots that join the file allow-list and the `@` index), plan-files-extension (the built-in that writes approved plans to <cwd>/.pi/plans/), file-write (the `POST /api/files ?type=write` save: lstat-only, 409 on a version mismatch), file-write-client + file-editor-state (the editor's client and pure state machine), git-review (the review actions and their authorization chain), i18n-*.json
+  review-patch.ts            git diff raw text split into header and hunks; one hunk rebuilt for `git apply -R` (docs/agents/harness.md)
+  review-status.ts           client-safe: which review groups a git status entry belongs to, whether hunk actions apply (UI copy merged into the locale packages by scripts/merge-harness-i18n.mjs)
 components/
   ExecutionModeSelector.tsx    the composer's mode chip and menu (desktop dropdown, phone bottom sheet)
   PlanPanel.tsx                 the plan-mode bar above the composer: status, actions, the plan, the plan file link (hooks/usePlanState.ts, lib/plan-panel-prefs.ts)
