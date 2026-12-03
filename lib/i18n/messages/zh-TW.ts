@@ -5,6 +5,10 @@ export const zhTWLocale: LocalePlugin = {
   id: "zh-TW",
   label: "繁體中文",
   messages: {
+    "harness.files.confirmClose": "關閉此檔案？未儲存的修改將遺失。",
+    "harness.files.confirmDone": "退出編輯模式？未儲存的修改將遺失。",
+    "harness.files.done": "完成",
+    "harness.files.edit": "編輯",
     "harness.editor.binary": "該檔案不是文字檔案，無法在此編輯。",
     "harness.editor.conflict": "檔案在載入後已在磁碟上變更。重新載入會丟失你的編輯；覆寫會用目前內容取代磁碟上的檔案。",
     "harness.editor.diskChanged": "編輯期間檔案在磁碟上發生了變更。",

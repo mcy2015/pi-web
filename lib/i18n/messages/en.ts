@@ -5,6 +5,10 @@ export const enLocale: LocalePlugin = {
   id: "en",
   label: "English",
   messages: {
+    "harness.files.confirmClose": "Close this file? Unsaved changes will be lost.",
+    "harness.files.confirmDone": "Leave edit mode? Unsaved changes will be lost.",
+    "harness.files.done": "Done",
+    "harness.files.edit": "Edit",
     "harness.editor.binary": "This file is not a text file and cannot be edited here.",
     "harness.editor.conflict": "The file changed on disk since it was loaded. Reload loses your edits; overwrite replaces the disk file with this buffer.",
     "harness.editor.diskChanged": "The file changed on disk while you were editing.",

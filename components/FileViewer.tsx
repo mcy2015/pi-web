@@ -2358,3 +2358,6 @@ function TextFileViewer({
     </div>
   );
 }
+
+// fork: review — the review page renders the same diff view the viewer uses.
+export { DiffView };

@@ -24,6 +24,8 @@ Phase 2 (editable files and diff review, `pi-web-phase2-edit-review-plan.zh-CN.m
 |---|---|---|---|---|
 | `package.json` / `package-lock.json` | `dependencies` | CodeMirror 6 packages, pinned exactly (R0) | 13 entries | done (2026-12-03) |
 | `app/api/files/[...path]/route.ts` | `:43` import; `:184` dispatch after `MANAGE_TYPES`, before `getUploadDirectory`; `:763-785` `writeFileEntry` appended at the end | `POST ?type=write` — the editor's save (JSON, `FileWriteError.status` → HTTP); the handler stays in the route because `lib/` has no `next/server` precedent (25 lines, over the 10-line budget, accepted: the conflict surface is the import and dispatch lines, the rest is an append) | 25 | done (R1, 2026-12-03) |
+| `components/FileViewer.tsx` | `:560` `export function DiffView(` | the review page renders the same diff view the viewer uses | 1 | done (R7, 2026-12-03) |
+| `proxy.ts` | `:105` matcher + `"/review/:path*"` | the review page behind the web password, like `/files` | 1 | done (R7, 2026-12-03) |
 | `lib/i18n/messages/{en,zh-CN,zh-TW}.ts` | after `messages: {` | the `harness.*` keys, written by `scripts/merge-harness-i18n.mjs` from `lib/harness/i18n-*.json` (never edited by hand) | 17 + 28 + 9 = 54 | done (T3, T5, T8c) |
 | `AGENTS.md` | Fork scope section under the title; harness.md in Topic Notes | fork positioning, links | — | done (T0, 2026-12-01) |
 

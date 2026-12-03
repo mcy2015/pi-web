@@ -5,6 +5,10 @@ export const zhCNLocale: LocalePlugin = {
   id: "zh-CN",
   label: "简体中文",
   messages: {
+    "harness.files.confirmClose": "关闭此文件？未保存的修改将丢失。",
+    "harness.files.confirmDone": "退出编辑模式？未保存的修改将丢失。",
+    "harness.files.done": "完成",
+    "harness.files.edit": "编辑",
     "harness.editor.binary": "该文件不是文本文件，无法在此编辑。",
     "harness.editor.conflict": "文件在加载后已在磁盘上变更。重新加载会丢失你的编辑；覆盖会用当前内容替换磁盘上的文件。",
     "harness.editor.diskChanged": "编辑期间文件在磁盘上发生了变更。",

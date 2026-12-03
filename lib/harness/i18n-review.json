@@ -1,0 +1,112 @@
+{
+  "harness.review.title": {
+    "en": "Review",
+    "zh-CN": "审查",
+    "zh-TW": "審查"
+  },
+  "harness.review.refresh": {
+    "en": "Refresh",
+    "zh-CN": "刷新",
+    "zh-TW": "重新整理"
+  },
+  "harness.review.noCwd": {
+    "en": "No folder chosen. Open the review page with ?cwd= set to a repository folder.",
+    "zh-CN": "未选择目录。请带 ?cwd=<仓库目录> 打开审查页。",
+    "zh-TW": "未選擇目錄。請帶 ?cwd=<倉庫目錄> 開啟審查頁。"
+  },
+  "harness.review.notRepo": {
+    "en": "Not a Git repository",
+    "zh-CN": "不是 Git 仓库",
+    "zh-TW": "不是 Git 倉庫"
+  },
+  "harness.review.groups.staged": {
+    "en": "Staged",
+    "zh-CN": "已暂存",
+    "zh-TW": "已暫存"
+  },
+  "harness.review.groups.unstaged": {
+    "en": "Unstaged",
+    "zh-CN": "未暂存",
+    "zh-TW": "未暫存"
+  },
+  "harness.review.groups.untracked": {
+    "en": "Untracked",
+    "zh-CN": "未跟踪",
+    "zh-TW": "未追蹤"
+  },
+  "harness.review.groups.conflict": {
+    "en": "Conflicts",
+    "zh-CN": "冲突",
+    "zh-TW": "衝突"
+  },
+  "harness.review.action.stage": {
+    "en": "Stage",
+    "zh-CN": "暂存",
+    "zh-TW": "暫存"
+  },
+  "harness.review.action.unstage": {
+    "en": "Unstage",
+    "zh-CN": "取消暂存",
+    "zh-TW": "取消暫存"
+  },
+  "harness.review.action.discard": {
+    "en": "Discard",
+    "zh-CN": "丢弃",
+    "zh-TW": "捨棄"
+  },
+  "harness.review.action.openInEditor": {
+    "en": "Open in editor",
+    "zh-CN": "在编辑器中打开",
+    "zh-TW": "在編輯器中開啟"
+  },
+  "harness.review.action.discardHunk": {
+    "en": "Discard this hunk",
+    "zh-CN": "丢弃此块",
+    "zh-TW": "捨棄此區塊"
+  },
+  "harness.review.confirm.discardTracked": {
+    "en": "Discard every unstaged change in this file? This cannot be undone.",
+    "zh-CN": "丢弃此文件的全部未暂存改动？此操作无法撤销。",
+    "zh-TW": "捨棄此檔案的全部未暫存變更？此操作無法復原。"
+  },
+  "harness.review.confirm.discardUntracked": {
+    "en": "Delete this untracked file? This cannot be undone.",
+    "zh-CN": "删除此未跟踪文件？此操作无法撤销。",
+    "zh-TW": "刪除此未追蹤檔案？此操作無法復原。"
+  },
+  "harness.review.layout.stacked": {
+    "en": "Inline",
+    "zh-CN": "内联",
+    "zh-TW": "內嵌"
+  },
+  "harness.review.layout.split": {
+    "en": "Side by side",
+    "zh-CN": "并排",
+    "zh-TW": "並排"
+  },
+  "harness.review.newFile": {
+    "en": "New file",
+    "zh-CN": "新文件",
+    "zh-TW": "新檔案"
+  },
+  "harness.review.noDiff": {
+    "en": "No diff to show (binary file or too large)",
+    "zh-CN": "没有可显示的差异（二进制文件或过大）",
+    "zh-TW": "沒有可顯示的差異（二進位檔案或過大）"
+  },
+  "harness.review.empty": {
+    "en": "No changes",
+    "zh-CN": "没有改动",
+    "zh-TW": "沒有變更"
+  },
+  "harness.review.loadFailed": {
+    "en": "Could not load the changes: {error}",
+    "zh-CN": "加载改动失败：{error}",
+    "zh-TW": "載入變更失敗：{error}"
+  },
+  "harness.review.actionFailed": {
+    "en": "The action failed: {error}",
+    "zh-CN": "操作失败：{error}",
+    "zh-TW": "操作失敗：{error}"
+  }
+}

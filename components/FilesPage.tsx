@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { WorkspaceExplorer, type WorkspaceExplorerHandle } from "./WorkspaceExplorer";
 import { FileViewer } from "./FileViewer";
@@ -12,12 +13,15 @@ import { openFileTab, saveFileViewerState } from "./file-tab-state";
 import {
   FILES_PAGE_TABS_KEY,
   FILES_PAGE_TERMINAL_TABS_KEY,
+  filesPageLineRange,
+  parseFilesPageUrl,
   readStoredFilesPageCwd,
   restoreFilesPageTabs,
   saveStoredFilesPageCwd,
 } from "./files-page-state";
 import { newTerminalTab, restoreTerminalTabs, type TerminalTab } from "./terminal-tab-state";
 import { ChangesIcon, EyeIcon, RefreshIcon, SearchIcon, TerminalIcon, UploadIcon } from "./SidebarIcons";
+import { useFilesPageEditing } from "@/hooks/useFilesPageEditing";
 import { useI18n } from "@/hooks/useI18n";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import type { FileViewerState } from "@/lib/file-viewer-state";
@@ -28,12 +32,17 @@ const TREE_DEFAULT_WIDTH = 300;
 const TREE_MAX_WIDTH = 640;
 const TOP_BAR_HEIGHT = 36;
 
+// CodeMirror reads the DOM at module scope: the editor loads in the browser only, as its own chunk.
+const FileEditor = dynamic(() => import("./FileEditor"), { ssr: false });
+
 interface ToolButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   label: string;
   pressed?: boolean;
 }
 
 function ToolButton({ label, pressed, children, ...rest }: ToolButtonProps) {
+  // A string child is a text button (Edit / Done / Save); otherwise a 28px icon button.
+  const text = typeof children === "string";
   return (
     <button
       type="button"
@@ -42,7 +51,8 @@ function ToolButton({ label, pressed, children, ...rest }: ToolButtonProps) {
       aria-pressed={pressed === undefined ? undefined : pressed}
       style={{
         display: "flex", alignItems: "center", justifyContent: "center",
-        width: 28, height: 28, padding: 0, flexShrink: 0,
+        width: text ? "auto" : 28, height: 28, padding: text ? "0 8px" : 0, flexShrink: 0,
+        fontSize: text ? 12 : undefined,
         background: "none", border: "none", borderRadius: 7, cursor: "pointer",
         color: pressed ? "var(--accent)" : "var(--text-muted)",
         transition: "background 0.12s, color 0.12s",
@@ -95,9 +105,24 @@ export function FilesPage() {
     widthRef: treeWidthRef,
   });
 
+  const bumpRefresh = useCallback(() => setRefreshKey((key) => key + 1), []);
+  const { editing, editor, startEditing, finishEditing, confirmCloseTab } = useFilesPageEditing({
+    tabs,
+    activeTabId,
+    onSaved: bumpRefresh,
+  });
+
   // Restore once after mount: the URL's cwd wins over the remembered one, and
-  // the URL's path opens (or activates) on top of the restored tabs.
+  // the URL's path opens (or activates) on top of the restored tabs; `?edit=1`
+  // puts that tab in edit mode and `?line=N` (or `#LN`) scrolls it to a line.
   useEffect(() => {
+    const url = parseFilesPageUrl({
+      cwd: urlCwd,
+      path: urlPath,
+      edit: searchParams.get("edit"),
+      line: searchParams.get("line"),
+      hash: window.location.hash,
+    });
     const nextCwd = urlCwd ?? readStoredFilesPageCwd();
     if (nextCwd) setCwd(nextCwd);
     let raw: string | null = null;
@@ -112,9 +137,11 @@ export function FilesPage() {
       setTabs(openFileTab(stored.tabs, {
         fileName: getFileName(urlPath),
         filePath: urlPath,
+        lines: filesPageLineRange(url.line),
         tabId,
       }));
       setActiveTabId(tabId);
+      if (url.edit) startEditing(tabId);
     } else {
       setTabs(stored.tabs);
       setActiveTabId(stored.activeTabId);
@@ -205,6 +232,8 @@ export function FilesPage() {
   }, [activeTab]);
 
   const handleCloseTab = useCallback((tabId: string) => {
+    // A tab with an unsaved draft asks first; declined, it stays open.
+    if (!confirmCloseTab(tabId)) return;
     if (terminalTabs.some((tab) => tab.id === tabId)) {
       // Marked, not removed: TerminalPanel finishes and reports back onClosed.
       setTerminalTabs((all) => all.map((tab) => tab.id === tabId && !tab.closing ? { ...tab, closing: "close" } : tab));
@@ -219,7 +248,7 @@ export function FilesPage() {
       if (current !== tabId) return current;
       return next[Math.min(index, next.length - 1)]?.id ?? terminalTabs.at(-1)?.id ?? null;
     });
-  }, [tabs, terminalTabs]);
+  }, [tabs, terminalTabs, confirmCloseTab]);
 
   // TerminalPanel's closing lifecycle: restart swaps the tab, an exit removes it.
   const handleTerminalClosed = useCallback((tab: TerminalTab) => {
@@ -367,7 +396,7 @@ export function FilesPage() {
             style={{
               display: "flex", alignItems: "center", flexShrink: 0,
               height: TOP_BAR_HEIGHT,
-              paddingLeft: 8,
+              padding: "0 8px",
               background: "var(--bg-panel)",
               borderBottom: "1px solid var(--border)",
             }}
@@ -380,9 +409,27 @@ export function FilesPage() {
                 onCloseTab={handleCloseTab}
               />
             </div>
+            {activeTab && !activeTab.kind ? (
+              editing ? (
+                <>
+                  <ToolButton label={t("harness.editor.save")} onClick={() => { void editor.save(); }}>
+                    {t("harness.editor.save")}
+                  </ToolButton>
+                  <ToolButton label={t("harness.files.done")} onClick={finishEditing}>
+                    {t("harness.files.done")}
+                  </ToolButton>
+                </>
+              ) : (
+                <ToolButton label={t("harness.files.edit")} onClick={() => startEditing()}>
+                  {t("harness.files.edit")}
+                </ToolButton>
+              )
+            ) : null}
           </div>
           <div style={{ flex: 1, minHeight: 0, overflow: "hidden", paddingBottom: "env(safe-area-inset-bottom)" }}>
-            {activeTab ? (
+            {activeTab && editing ? (
+              <FileEditor filePath={activeTab.filePath} editor={editor} />
+            ) : activeTab ? (
               <FileViewer
                 key={`${activeTab.id}:${activeTab.viewerRevision ?? 0}`}
                 filePath={activeTab.filePath}

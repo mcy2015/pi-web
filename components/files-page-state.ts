@@ -1,5 +1,7 @@
-import type { Tab } from "./TabBar";
+import type { FileLineRange } from "@/lib/file-links";
+import type { FileEditorState } from "@/lib/harness/file-editor-state";
 import type { FileViewerDisplayMode, FileViewerState } from "@/lib/file-viewer-state";
+import type { Tab } from "./TabBar";
 
 /** Where the /files page keeps its cwd (localStorage) and tabs (sessionStorage). */
 export const FILES_PAGE_CWD_KEY = "pi-web:files-page-cwd";
@@ -81,4 +83,72 @@ export function saveStoredFilesPageCwd(cwd: string): void {
   } catch {
     // The page keeps working without persistence.
   }
+}
+
+/** The /files page's URL as the router and `location.hash` give it. */
+export interface FilesPageUrlParams {
+  cwd?: string | null;
+  path?: string | null;
+  edit?: string | null;
+  line?: string | null;
+  /** `location.hash`, where `#L10` names a line as `?line=10` does. */
+  hash?: string | null;
+}
+
+export interface FilesPageUrl {
+  cwd: string | null;
+  path: string | null;
+  /** `?edit=1`: the file `?path=` opens starts in edit mode. */
+  edit: boolean;
+  /** 1-based; null when absent or not a positive integer. */
+  line: number | null;
+}
+
+/** A 1-based line number, or null for 0, negatives, fractions and anything non-numeric. */
+export function parseFilesPageLine(raw: string | null | undefined): number | null {
+  if (typeof raw !== "string" || !/^\d+$/.test(raw)) return null;
+  const line = Number(raw);
+  return line >= 1 && Number.isSafeInteger(line) ? line : null;
+}
+
+export function parseFilesPageUrl(params: FilesPageUrlParams): FilesPageUrl {
+  const hashLine = params.hash?.match(/^#L(\d+)$/)?.[1] ?? null;
+  return {
+    cwd: params.cwd ?? null,
+    path: params.path ?? null,
+    edit: params.edit === "1",
+    line: parseFilesPageLine(params.line) ?? parseFilesPageLine(hashLine),
+  };
+}
+
+/** The lines `openFileTab` scrolls to for a URL line: that one line, or none. */
+export function filesPageLineRange(line: number | null): FileLineRange | undefined {
+  return line === null ? undefined : { start: line, end: line };
+}
+
+/** What was typed in a file tab's editor and is not on disk yet. Kept in memory only. */
+export interface FilesPageDraft {
+  text: string;
+  version: string | null;
+}
+
+/** Drafts by tab id; only tabs with unsaved edits have an entry. */
+export type FilesPageDrafts = Map<string, FilesPageDraft>;
+
+export function getDraft(drafts: FilesPageDrafts, tabId: string): FilesPageDraft | null {
+  return drafts.get(tabId) ?? null;
+}
+
+export function setDraft(drafts: FilesPageDrafts, tabId: string, draft: FilesPageDraft): void {
+  drafts.set(tabId, draft);
+}
+
+/** Drops the tab's draft; true when there was one. */
+export function clearDraft(drafts: FilesPageDrafts, tabId: string): boolean {
+  return drafts.delete(tabId);
+}
+
+/** Whether the editor went from `previous` to `next` through a save that wrote the file (not a 409 or a failed write). */
+export function editorSaved(previous: FileEditorState, next: FileEditorState): boolean {
+  return previous.status === "saving" && next.status === "ready" && next.conflict === null && next.error === null;
 }

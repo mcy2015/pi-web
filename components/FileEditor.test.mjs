@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createJiti } from "jiti";
 
@@ -9,6 +10,11 @@ const { Language } = await jiti.import("@codemirror/language");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { initialFileEditorState } = await jiti.import("@/lib/harness/file-editor-state");
 const { languageForPath, FileEditorOverlay } = await jiti.import("./FileEditor.tsx");
+
+// The overlay renders through t(): once the fragment is merged into the locale packages the
+// bars carry the English copy, so the expectations come from the fragment itself.
+const messages = JSON.parse(readFileSync(new URL("../lib/harness/i18n-editor.json", import.meta.url), "utf8"));
+const en = (key) => { const entry = messages[`harness.editor.${key}`]; assert.ok(entry, key); return entry.en; };
 
 const h = React.createElement;
 
@@ -93,60 +99,60 @@ test("a clean, saved editor shows nothing", () => {
 test("a failed load names the reason instead of the raw message and offers Reload", () => {
   const html = renderOverlay(state({
     status: "error",
-    error: { code: "binary", message: "This file is not a text file and cannot be edited here." },
+    error: { code: "binary", message: "raw decoder message" },
     reason: "binary",
   }));
-  const bar = barAround(html, "harness.editor.binary");
+  const bar = barAround(html, en("binary"));
   assert.match(bar, /role="status"/);
   assert.match(bar, /aria-live="polite"/);
-  assert.match(bar, /harness\.editor\.error/);
-  assert.doesNotMatch(bar, /This file is not a text file/);
-  assert.deepEqual(buttons(bar), ["harness.editor.reload"]);
+  assert.ok(bar.includes(en("error")));
+  assert.ok(!bar.includes("raw decoder message"));
+  assert.deepEqual(buttons(bar), [en("reload")]);
   // The reducer's reasons map to the camelCase message keys.
-  assert.match(renderOverlay(state({ status: "error", error: { code: "too-large", message: "x" }, reason: "too-large" })), /harness\.editor\.tooLarge/);
-  assert.match(renderOverlay(state({ status: "error", error: { code: "decode", message: "x" }, reason: "non-utf8" })), /harness\.editor\.nonUtf8/);
+  assert.ok(renderOverlay(state({ status: "error", error: { code: "too-large", message: "x" }, reason: "too-large" })).includes(en("tooLarge")));
+  assert.ok(renderOverlay(state({ status: "error", error: { code: "decode", message: "x" }, reason: "non-utf8" })).includes(en("nonUtf8")));
 });
 
 test("a load error without a reason shows the message itself", () => {
   const bar = barAround(renderOverlay(state({ status: "error", error: { code: "load", message: "HTTP 500" } })), "HTTP 500");
-  assert.deepEqual(buttons(bar), ["harness.editor.reload"]);
+  assert.deepEqual(buttons(bar), [en("reload")]);
 });
 
 test("a failed save keeps the buffer: its message closes, and Reload is not offered", () => {
   const dirty = { ...ready, dirty: true, text: "let a = 2;\n", error: { code: "save", message: "HTTP 500" } };
   const bar = barAround(renderOverlay(dirty), "HTTP 500");
-  assert.deepEqual(buttons(bar), ["harness.editor.dismiss"]);
+  assert.deepEqual(buttons(bar), [en("dismiss")]);
 });
 
 test("a conflict bar offers Reload and Overwrite, instead of the plain disk-change bar", () => {
   const html = renderOverlay({ ...ready, dirty: true, text: "let a = 2;\n", diskChanged: true, conflict: { currentVersion: "12:2" } });
-  const bar = barAround(html, "harness.editor.conflict");
+  const bar = barAround(html, en("conflict"));
   assert.match(bar, /role="status"/);
   assert.match(bar, /aria-live="polite"/);
-  assert.deepEqual(buttons(bar), ["harness.editor.reload", "harness.editor.overwrite"]);
-  assert.doesNotMatch(html, /harness\.editor\.diskChanged/);
+  assert.deepEqual(buttons(bar), [en("reload"), en("overwrite")]);
+  assert.ok(!html.includes(en("diskChanged")));
 });
 
 test("a change on disk under a dirty buffer offers Reload and Keep mine", () => {
   const html = renderOverlay({ ...ready, dirty: true, text: "let a = 2;\n", diskChanged: true });
-  const bar = barAround(html, "harness.editor.diskChanged");
-  assert.deepEqual(buttons(bar), ["harness.editor.reload", "harness.editor.keepMine"]);
+  const bar = barAround(html, en("diskChanged"));
+  assert.deepEqual(buttons(bar), [en("reload"), en("keepMine")]);
   // The dirty buffer's own Save is still there.
-  assert.deepEqual(buttons(barAround(html, "harness.editor.unsaved")), ["harness.editor.save"]);
+  assert.deepEqual(buttons(barAround(html, en("unsaved"))), [en("save")]);
 });
 
 test("saving shows the indicator and unsaved edits show with Save only while the buffer can be saved", () => {
   const saving = renderOverlay({ ...ready, status: "saving", dirty: true, text: "let a = 2;\n" });
-  assert.match(barAround(saving, "harness.editor.saving"), /aria-live="polite"/);
+  assert.match(barAround(saving, en("saving")), /aria-live="polite"/);
   assert.doesNotMatch(saving, /<button/);
-  assert.doesNotMatch(saving, /harness\.editor\.unsaved/);
+  assert.ok(!saving.includes(en("unsaved")));
 
   const unsaved = renderOverlay({ ...ready, dirty: true, text: "let a = 2;\n" });
-  const bar = barAround(unsaved, "harness.editor.unsaved");
-  assert.deepEqual(buttons(bar), ["harness.editor.save"]);
+  const bar = barAround(unsaved, en("unsaved"));
+  assert.deepEqual(buttons(bar), [en("save")]);
 
   // Dirty under a reload in way: unsaved, but no save until it is ready again.
   const loading = renderOverlay({ ...ready, status: "loading", canEdit: false, dirty: true, text: "let a = 2;\n" });
-  assert.match(loading, /harness\.editor\.unsaved/);
+  assert.ok(loading.includes(en("unsaved")));
   assert.doesNotMatch(loading, /<button/);
 });

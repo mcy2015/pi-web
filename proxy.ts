@@ -102,4 +102,4 @@ function routeRequest(request: NextRequest): NextResponse {
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/", "/login", "/files/:path*", "/api/:path*"] };
+export const config = { matcher: ["/", "/login", "/files/:path*", "/review/:path*", "/api/:path*"] }; // fork: review

@@ -12,5 +12,9 @@
   "harness.editor.binary": { "en": "This file is not a text file and cannot be edited here.", "zh-CN": "该文件不是文本文件，无法在此编辑。", "zh-TW": "該檔案不是文字檔案，無法在此編輯。" },
   "harness.editor.tooLarge": { "en": "This file is larger than 2 MB and cannot be edited here.", "zh-CN": "该文件超过 2 MB，无法在此编辑。", "zh-TW": "該檔案超過 2 MB，無法在此編輯。" },
   "harness.editor.nonUtf8": { "en": "This file is not UTF-8 text and cannot be edited here.", "zh-CN": "该文件不是 UTF-8 编码的文本，无法在此编辑。", "zh-TW": "該檔案不是 UTF-8 編碼的文字，無法在此編輯。" },
-  "harness.editor.dismiss": { "en": "Dismiss", "zh-CN": "关闭", "zh-TW": "關閉" }
+  "harness.editor.dismiss": { "en": "Dismiss", "zh-CN": "关闭", "zh-TW": "關閉" },
+  "harness.files.edit": { "en": "Edit", "zh-CN": "编辑", "zh-TW": "編輯" },
+  "harness.files.done": { "en": "Done", "zh-CN": "完成", "zh-TW": "完成" },
+  "harness.files.confirmClose": { "en": "Close this file? Unsaved changes will be lost.", "zh-CN": "关闭此文件？未保存的修改将丢失。", "zh-TW": "關閉此檔案？未儲存的修改將遺失。" },
+  "harness.files.confirmDone": { "en": "Leave edit mode? Unsaved changes will be lost.", "zh-CN": "退出编辑模式？未保存的修改将丢失。", "zh-TW": "退出編輯模式？未儲存的修改將遺失。" }
 }

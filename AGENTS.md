@@ -57,7 +57,8 @@ Each route's methods and parameters; code elsewhere is found by name (`ls lib co
 
 ```
 app/share/[code]/page.tsx         GET the public, login-free share page: server component, no API
-app/files/page.tsx                GET the file panel as its own route (fork-local, components/FilesPage.tsx; proxy-matched, web password)
+app/files/page.tsx                GET the file panel as its own route (fork-local, components/FilesPage.tsx; proxy-matched, web password) — ?edit=1 opens the ?path= tab in the CodeMirror editor, ?line=N scrolls the viewer
+app/review/page.tsx               GET the diff review as its own route (fork-local, components/ReviewPage.tsx; proxy-matched): changed files by group, the selected file's diff, hunk and file actions through /api/harness/review
 app/api/
   sessions/route.ts                GET list all sessions
   sessions/[id]/route.ts           GET/PATCH/DELETE a session
