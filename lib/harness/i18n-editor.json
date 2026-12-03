@@ -1,0 +1,16 @@
+{
+  "harness.editor.loading": { "en": "Loading…", "zh-CN": "加载中…", "zh-TW": "載入中…" },
+  "harness.editor.saving": { "en": "Saving…", "zh-CN": "保存中…", "zh-TW": "儲存中…" },
+  "harness.editor.unsaved": { "en": "Unsaved", "zh-CN": "未保存", "zh-TW": "未儲存" },
+  "harness.editor.save": { "en": "Save", "zh-CN": "保存", "zh-TW": "儲存" },
+  "harness.editor.reload": { "en": "Reload", "zh-CN": "重新加载", "zh-TW": "重新載入" },
+  "harness.editor.overwrite": { "en": "Overwrite", "zh-CN": "覆盖", "zh-TW": "覆寫" },
+  "harness.editor.keepMine": { "en": "Keep mine", "zh-CN": "保留我的修改", "zh-TW": "保留我的修改" },
+  "harness.editor.conflict": { "en": "The file changed on disk since it was loaded. Reload loses your edits; overwrite replaces the disk file with this buffer.", "zh-CN": "文件在加载后已在磁盘上变更。重新加载会丢失你的编辑；覆盖会用当前内容替换磁盘上的文件。", "zh-TW": "檔案在載入後已在磁碟上變更。重新載入會丟失你的編輯；覆寫會用目前內容取代磁碟上的檔案。" },
+  "harness.editor.diskChanged": { "en": "The file changed on disk while you were editing.", "zh-CN": "编辑期间文件在磁盘上发生了变更。", "zh-TW": "編輯期間檔案在磁碟上發生了變更。" },
+  "harness.editor.error": { "en": "Error", "zh-CN": "错误", "zh-TW": "錯誤" },
+  "harness.editor.binary": { "en": "This file is not a text file and cannot be edited here.", "zh-CN": "该文件不是文本文件，无法在此编辑。", "zh-TW": "該檔案不是文字檔案，無法在此編輯。" },
+  "harness.editor.tooLarge": { "en": "This file is larger than 2 MB and cannot be edited here.", "zh-CN": "该文件超过 2 MB，无法在此编辑。", "zh-TW": "該檔案超過 2 MB，無法在此編輯。" },
+  "harness.editor.nonUtf8": { "en": "This file is not UTF-8 text and cannot be edited here.", "zh-CN": "该文件不是 UTF-8 编码的文本，无法在此编辑。", "zh-TW": "該檔案不是 UTF-8 編碼的文字，無法在此編輯。" },
+  "harness.editor.dismiss": { "en": "Dismiss", "zh-CN": "关闭", "zh-TW": "關閉" }
+}
