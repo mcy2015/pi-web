@@ -571,7 +571,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   const composerDraftKey = session?.id ?? newSessionDraftKey ?? undefined;
 
-
   // The fresh composer's privacy toggle: only before its first prompt creates
   // the session — an existing session's ephemeral flag never changes, so a
   // session ensured early (slash commands, the system panel, a `!`) keeps the

@@ -52,12 +52,12 @@ export async function POST(req: Request) {
       throw refusal("provider and modelId must be provided together", 400);
     }
     if (ephemeral !== undefined && typeof ephemeral !== "boolean") {
-      throw new Error("ephemeral must be a boolean");
+      throw refusal("ephemeral must be a boolean", 400);
     }
     const explicitThinkingLevel = parseThinkingLevel(thinkingLevel);
     // fork: execution-mode
     const mode = parseExecutionMode(rawMode);
-    if (rawMode !== undefined && mode === undefined) throw new Error(`Invalid execution mode: ${String(rawMode)}`);
+    if (rawMode !== undefined && mode === undefined) throw refusal(`Invalid execution mode: ${String(rawMode)}`, 400);
     const pinnedToolNames = toolNames ?? (mode !== undefined ? executionModeToolNames(mode) : undefined); // fork: execution-mode
 
     // Must be unique per request: startRpcSession coalesces concurrent callers

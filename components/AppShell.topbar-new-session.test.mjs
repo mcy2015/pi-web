@@ -33,12 +33,6 @@ test("startNewSessionInCwd starts where the sidebar's \"+\" would, and otherwise
   const calls = [];
   const now = 1750000000000;
   // No sidebar control at hand (the sidebar has not mounted): the fresh composer in the cwd, as before.
-  createContext({
-    sidebarControlRef: { current: null },
-    handleNewSession: (id, cwd) => { calls.push([id, cwd]); },
-    Date: { now: () => now },
-    useCallback: (fn) => fn,
-  });
   const run = (context) => script(`(${declaration.initializer.getText(parsed)})`).runInContext(context)("/some/cwd");
   run(createContext({
     sidebarControlRef: { current: null },

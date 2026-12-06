@@ -1652,7 +1652,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         altKey: e.altKey,
         ctrlKey: e.ctrlKey,
         metaKey: e.metaKey,
-                dictate: isDictateShortcut(e),
+        dictate: isDictateShortcut(e),
         isComposing: isComposingRef.current || nativeEvent.isComposing || nativeEvent.keyCode === 229,
       }, {
         now: Date.now(),

@@ -682,7 +682,7 @@ const LEVEL_COLORS: Record<ThinkingLevel, string> = {
   medium:  "#a78bfa",
   high:    "#f472b6",
   xhigh:   "#fb923c",
-  max:     "var(--danger)",
+  max:     "#ef4444",
 };
 
 function ThinkingLevelMapEditor({
@@ -731,7 +731,7 @@ function ThinkingLevelMapEditor({
           fontWeight: 600,
         };
         const btnActiveDisabled: React.CSSProperties = {
-          background: "var(--danger)",
+          background: "#ef4444",
           color: "#fff",
           fontWeight: 600,
         };
@@ -1871,7 +1871,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, def
           disabled={saving || !canSave || savedOk}
           style={{
             padding: "6px 12px",
-            background: savedOk ? "var(--success)" : canSave ? "var(--accent)" : "var(--bg-panel)",
+            background: savedOk ? "#16a34a" : canSave ? "var(--accent)" : "var(--bg-panel)",
             border: "none", borderRadius: 5,
             color: savedOk ? "#fff" : canSave ? "var(--accent-contrast)" : "var(--text-dim)",
             cursor: (saving || !canSave || savedOk) ? "not-allowed" : "pointer",
@@ -2662,7 +2662,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyCha
                     <ConfigSidebarText className="is-grow">{p.displayName}</ConfigSidebarText>
                     {p.unresolved && (
                       <span role="img" aria-label={t("models.storedKeyUnresolved")} title={t("models.storedKeyUnresolved")}
-                        style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--danger)", flexShrink: 0 }} />
+                        style={{ width: 7, height: 7, borderRadius: "50%", background: "#f87171", flexShrink: 0 }} />
                     )}
                     {scopeBadge(p.id)}
                   </ConfigSidebarItem>

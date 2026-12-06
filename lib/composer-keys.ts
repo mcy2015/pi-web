@@ -1,7 +1,6 @@
 import { cycleListIndex } from "./composer-menus";
 import { submitsSlashCommandOnEnter, type SlashCommandPaletteItem } from "./composer-slash-commands";
 
-
 // What a key pressed in the composer does: the decision alone, made from the key and the
 // composer's state; ChatInput's handleKeyDown carries it out. A popup menu takes its keys
 // first (argument completions, history, slash commands, @ files, # sessions, in that order),

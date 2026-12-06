@@ -49,7 +49,7 @@ export function shareSizeCulprits(messages: AgentMessage[]): ShareSizeCulprit[] 
       const mediaTypes: Record<string, number> = {};
       for (const block of content) {
         const inline = block?.type === "image" ? inlineImageData(block) : null;
-          if (inline) {
+        if (inline) {
           const mediaType = inline.mimeType || "image";
           mediaTypes[mediaType] = (mediaTypes[mediaType] ?? 0) + 1;
         }

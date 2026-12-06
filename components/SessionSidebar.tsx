@@ -2420,7 +2420,7 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     const row = menuRow;
     menuTitle = sessionRowTitle(row.family.root);
     menuLabel = t("sidebar.sessionActions");
-      menuEntries = sessionMenuItems(row, t, (id, shiftKey, select) => runSessionAction(id, row, shiftKey, select?.keepOpen)); // fork: share keeps the menu open
+    menuEntries = sessionMenuItems(row, t, (id, shiftKey, select) => runSessionAction(id, row, shiftKey, select?.keepOpen)); // fork: share keeps the menu open
     if (menu.share) {
       // The menu's items are replaced by the share body (the "Share…" item
       // kept the menu open for exactly this swap).

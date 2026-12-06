@@ -175,6 +175,15 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
     }, keyState(state));
     assert.equal(keyActionLabel(action), expected, name);
   }
+
+  // fork: speech, execution-mode — the component wires the two decisions composerKeyAction makes:
+  // it names the dictation key, and carries both actions out.
+  const source = readFileSync(new URL("./ChatInput.tsx", import.meta.url), "utf8");
+  assert.match(source, /dictate: isDictateShortcut\(e\)/);
+  assert.match(source, /dictationSupported: speechSupported,/);
+  assert.match(source, /executionMode: Boolean\(executionMode\),/);
+  assert.match(source, /case "toggleDictation":\s*toggleSpeech\(\);/);
+  assert.match(source, /case "cycleExecutionMode":\s*void executionMode\?\.cycleMode\(\);/);
 });
 
 test("file mention insertion uses one native undoable edit", () => {

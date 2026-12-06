@@ -1659,7 +1659,7 @@ export function AppShell() {
     } else if (tabId.startsWith("git-graph:")) {
       // fork: git-graph — a folder's graph tab is transient: closing it drops it.
       setGitGraphTabs((tabs) => tabs.filter((cwd) => `git-graph:${cwd}` !== tabId));
-      } else {
+    } else {
       setFileTabs((tabs) => tabs.filter((tab) => tab.id !== tabId));
     }
     setActiveFileTabId((cur) => (cur === tabId ? next : cur));
@@ -3313,8 +3313,8 @@ export function AppShell() {
                     getFileName(filePath),
                     { sourceSessionId: tab.sourceSessionId, target },
                   )}
-                onAddToChat={(filePath) => handleAddImageToChat(filePath, tab.sourceSessionId)}
-/>
+                  onAddToChat={(filePath) => handleAddImageToChat(filePath, tab.sourceSessionId)}
+                />
               </div>
             );
           })}

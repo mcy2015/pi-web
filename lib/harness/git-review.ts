@@ -13,7 +13,7 @@ import fs from "fs";
 import path from "path";
 import { isExistingFilePathAllowed, isFilePathAllowed } from "../file-access";
 import { isGitName } from "../file-upload";
-import { projectGitEnvironment } from "../git-environment";
+import { projectGitEnvironment, readOnlyGitEnvironment } from "../git-environment";
 import { classifyGitStatus, parseGitPorcelainV1 } from "../git-status";
 import { hasParentDirectorySegment } from "../path-security";
 import { hunkPatch, splitHunks } from "../review-patch";
@@ -67,12 +67,20 @@ function firstLine(chunks: Buffer[]): string {
  * Runs git in `directory`, `input` on its stdin when given (the only way
  * `execFile`'s promisified form cannot feed a patch). A non-zero exit is a
  * `GitReviewError` naming stderr's first line; a timeout or an output past
- * the buffer is a plain error, since nothing was answered.
+ * the buffer is a plain error, since nothing was answered. `env` is the
+ * write-capable project environment unless a listing (`diff`, `status`,
+ * `rev-parse`) passes `readOnlyGitEnvironment()`, as upstream's listings do:
+ * a read then never holds `.git/index.lock` that an agent's own git waits for.
  */
-function runGit(directory: string, args: string[], input?: string): Promise<GitOutput> {
+function runGit(
+  directory: string,
+  args: string[],
+  input?: string,
+  env: NodeJS.ProcessEnv = projectGitEnvironment(),
+): Promise<GitOutput> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["--no-pager", "--literal-pathspecs", "-C", directory, ...args], {
-      env: projectGitEnvironment(),
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     });
     const stdout: Buffer[] = [];
@@ -112,14 +120,19 @@ function runGit(directory: string, args: string[], input?: string): Promise<GitO
   });
 }
 
-async function git(directory: string, args: string[], input?: string): Promise<string> {
-  const { stdout } = await runGit(directory, args, input);
+async function git(
+  directory: string,
+  args: string[],
+  input?: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<string> {
+  const { stdout } = await runGit(directory, args, input, env);
   return stdout.toString("utf8");
 }
 
 async function findRepositoryRoot(cwd: string): Promise<string | null> {
   try {
-    return (await git(cwd, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "") || null;
+    return (await git(cwd, ["rev-parse", "--show-toplevel"], undefined, readOnlyGitEnvironment())).replace(/\r?\n$/, "") || null;
   } catch (error) {
     // Not a repository, or inside its .git folder. A timeout is not an answer.
     if (error instanceof GitReviewError) return null;
@@ -211,7 +224,7 @@ export async function listHunks(input: ReviewPathInput): Promise<{ patch: string
   // No external diff driver: its output is not a patch `git apply` can undo.
   const { stdout } = await runGit(repositoryRoot, [
     "diff", "--no-color", "--no-ext-diff", "-U3", "--", relativePath,
-  ]);
+  ], undefined, readOnlyGitEnvironment());
   let patch: string;
   try {
     patch = new TextDecoder("utf-8", { fatal: true }).decode(stdout);
@@ -225,7 +238,7 @@ export async function listHunks(input: ReviewPathInput): Promise<{ patch: string
 async function statusEntry(repositoryRoot: string, relativePath: string): Promise<ReviewFileStatus | null> {
   const output = await git(repositoryRoot, [
     "status", "--porcelain", "-z", "--untracked-files=normal", "--", relativePath,
-  ]);
+  ], undefined, readOnlyGitEnvironment());
   const entry = parseGitPorcelainV1(output).find((candidate) => candidate.path === relativePath);
   return entry ? { indexStatus: entry.indexStatus, worktreeStatus: entry.worktreeStatus, ...classifyGitStatus(entry) } : null;
 }
