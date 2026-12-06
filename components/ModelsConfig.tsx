@@ -1,11 +1,13 @@
 "use client";
 
+import type { MessageKey } from "@/lib/i18n/types";
 import { LLAMA_CPP_PROVIDER_ID } from "@/lib/provider-listing";
-import { useState, useEffect, useCallback, useId, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
+import { useState, useEffect, useCallback, useId, useMemo, useRef, type ButtonHTMLAttributes, type DragEvent } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model-catalog";
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { ContextWindowError, normalizeContextWindowOverrides, withContextWindowOverride } from "@/lib/model-context";
+import { sameModelsConfigDraft } from "@/lib/settings-draft";
 import { checkProviderEntries, ProviderEntryError, type ProviderEntryProblem } from "@/lib/model-provider-check";
 import { checkImageMaxBytes, DEFAULT_IMAGE_MAX_BYTES, formatImageBytes, ImageMaxBytesError, imageMaxBytes, parseImageMaxBytes, withImageMaxBytes } from "@/lib/model-image-limits";
 import type { ModelContextSettings } from "./ModelContextWindow";
@@ -44,6 +46,7 @@ import {
   type ModelCostKey,
   type ModelOrderChange,
 } from "./models-config-helpers";
+import { EyeIcon, EyeOffIcon } from "./PasswordIcons";
 import {
   ConfigButton,
   ConfigDetail,
@@ -76,7 +79,7 @@ import { providerBadgeLabel } from "./enabled-models-helpers";
 import { OAuthPastePanel } from "./OAuthPastePanel";
 import { ProviderIcon } from "./ProviderIcon";
 import { ProviderUsageSummary } from "./ProviderUsageSummary";
-import { readJsonOrThrow } from "@/lib/fetch-json";
+import { readJsonBody, readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -216,7 +219,7 @@ const API_OPTIONS = ["openai-completions", "openai-responses", "anthropic-messag
 // Blank leaves the key unset (pi's default request handling).
 const THINKING_FORMAT_OPTIONS = ["chat-template", "qwen-chat-template", "deepseek", "openai"] as const;
 
-const PROVIDER_ENTRY_MESSAGES: Record<ProviderEntryProblem, string> = {
+const PROVIDER_ENTRY_MESSAGES: Record<ProviderEntryProblem, MessageKey> = {
   empty: "models.providerIncomplete",
   baseUrl: "models.providerNeedsBaseUrl",
 };
@@ -303,19 +306,7 @@ function SecretTextInput({
           justifyContent: "center",
         }}
       >
-        {visible ? (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20C7 20 2.73 16.89 1 12a18.45 18.45 0 0 1 5.06-6.94" />
-            <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c5 0 9.27 3.11 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-            <path d="M14.12 14.12A3 3 0 0 1 9.88 9.88" />
-            <path d="M1 1l22 22" />
-          </svg>
-        ) : (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12Z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-        )}
+        {visible ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
       </button>
     </div>
   );
@@ -323,7 +314,7 @@ function SecretTextInput({
 
 function NumInput({ value, onChange, placeholder, invalid }: { value: string; onChange: (v: string) => void; placeholder?: string; invalid?: boolean }) {
   return <input type="number" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
-    aria-invalid={invalid || undefined} style={invalid ? { ...inputStyle, borderColor: "#ef4444" } : inputStyle} />;
+    aria-invalid={invalid || undefined} style={invalid ? { ...inputStyle, borderColor: "var(--danger)" } : inputStyle} />;
 }
 
 function Select({ value, onChange, options, required }: { value: string; onChange: (v: string) => void; options: readonly string[]; required?: boolean }) {
@@ -427,10 +418,10 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ providerName: name, provider: { ...provider, models: undefined } }),
       });
-      const data = await res.json() as { models?: DiscoveredModel[]; endpoint?: string; error?: string };
+      const data = await readJsonOrThrow<{ models?: DiscoveredModel[]; endpoint?: string }>(res);
       if (requestId !== discoveryRequestIdRef.current) return;
-      if (!res.ok || data.error || !data.models) {
-        setDiscoveryState({ phase: "error", message: data.error ?? `HTTP ${res.status}` });
+      if (!data.models) {
+        setDiscoveryState({ phase: "error", message: `HTTP ${res.status}` });
         return;
       }
       setDiscoveryState({ phase: "success", models: data.models, endpoint: data.endpoint ?? provider.baseUrl ?? "" });
@@ -561,10 +552,10 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
               autoCapitalize="off"
               autoCorrect="off"
               aria-invalid={kwargsInvalid || undefined}
-              style={{ ...inputStyle, fontFamily: "var(--font-mono)", resize: "vertical", minHeight: 60, borderColor: kwargsInvalid ? "#ef4444" : undefined }}
+              style={{ ...inputStyle, fontFamily: "var(--font-mono)", resize: "vertical", minHeight: 60, borderColor: kwargsInvalid ? "var(--danger)" : undefined }}
             />
             {kwargsInvalid && (
-              <span style={{ fontSize: 10, color: "#ef4444", marginTop: 2 }}>{t("models.chatTemplateKwargsInvalid")}</span>
+              <span style={{ fontSize: 10, color: "var(--danger)", marginTop: 2 }}>{t("models.chatTemplateKwargsInvalid")}</span>
             )}
             <span style={{ fontSize: 10, color: "var(--text-dim)", marginTop: 2 }}>
               {t("models.chatTemplateKwargsHelp")}
@@ -590,7 +581,7 @@ function ProviderDetail({ name, editingName, fallbackLabel, provider, onChange, 
         )}
 
         {discoveryState.phase === "error" && (
-          <div style={{ padding: "7px 9px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 5, color: "#ef4444", fontSize: 11, lineHeight: 1.4 }}>
+          <div style={{ padding: "7px 9px", border: "1px solid rgba(239,68,68,0.3)", borderRadius: 5, color: "var(--danger)", fontSize: 11, lineHeight: 1.4 }}>
             {discoveryState.message}
           </div>
         )}
@@ -691,7 +682,7 @@ const LEVEL_COLORS: Record<ThinkingLevel, string> = {
   medium:  "#a78bfa",
   high:    "#f472b6",
   xhigh:   "#fb923c",
-  max:     "#ef4444",
+  max:     "var(--danger)",
 };
 
 function ThinkingLevelMapEditor({
@@ -740,7 +731,7 @@ function ThinkingLevelMapEditor({
           fontWeight: 600,
         };
         const btnActiveDisabled: React.CSSProperties = {
-          background: "#ef4444",
+          background: "var(--danger)",
           color: "#fff",
           fontWeight: 600,
         };
@@ -887,7 +878,7 @@ function HeaderListEditor({ headers, onChange }: {
     background: "none",
     border: "1px solid rgba(239,68,68,0.3)",
     borderRadius: 4,
-    color: "#ef4444",
+    color: "var(--danger)",
     cursor: "pointer",
     fontSize: 11,
     lineHeight: 1,
@@ -1046,13 +1037,14 @@ function ModelDetail({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ providerName, provider, model }),
       });
-      const d = await res.json() as {
+      // A failed test answers its own fields (latency, the provider's status) with `ok: false`.
+      const d = await readJsonBody<{
         ok?: boolean;
         error?: string;
         latencyMs?: number;
         status?: number;
         responseText?: string;
-      };
+      }>(res);
       if (requestId !== testRequestIdRef.current) return;
       if (!res.ok || !d.ok) {
         setTestState({
@@ -1084,10 +1076,10 @@ function ModelDetail({
       const params = new URLSearchParams({ q: query, provider: providerName, limit: "50" });
       if (effectiveBaseUrl?.trim()) params.set("baseUrl", effectiveBaseUrl.trim());
       const res = await fetch(`/api/models-config/catalog?${params}`);
-      const data = await res.json() as { recommendation?: ModelCatalogRecommendation; error?: string };
+      const data = await readJsonOrThrow<{ recommendation?: ModelCatalogRecommendation }>(res);
       if (requestId !== catalogRequestIdRef.current) return;
-      if (!res.ok || data.error || !data.recommendation) {
-        setCatalogState({ phase: "error", message: data.error ?? `HTTP ${res.status}` });
+      if (!data.recommendation) {
+        setCatalogState({ phase: "error", message: `HTTP ${res.status}` });
         return;
       }
       const filled = fillEmptyModelFields(model, data.recommendation.preset);
@@ -1141,9 +1133,9 @@ function ModelDetail({
     ? catalogState.message
     : catalogResultSummary;
   const catalogStatusColor = catalogState.phase === "error"
-    ? "#ef4444"
+    ? "var(--danger)"
     : catalogState.phase === "success" && catalogState.recommendation.price.status === "unreliable"
-      ? "#d97706"
+      ? "var(--warning)"
       : "var(--text-dim)";
   const costFields = [
     { key: "input", label: t("models.costInput") },
@@ -1339,7 +1331,7 @@ function ModelDetail({
                 </ConfigField>
               ))}
               {hasModelCostDraftValue(costDraft) && !parseCompleteModelCost(costDraft) && (
-                <div aria-live="polite" style={{ gridColumn: "1 / -1", color: "#d97706", fontSize: 10 }}>
+                <div aria-live="polite" style={{ gridColumn: "1 / -1", color: "var(--warning)", fontSize: 10 }}>
                   {t("models.costAllRequired")}
                 </div>
               )}
@@ -1624,8 +1616,8 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
         </ConfigDetailHeaderInfo>
         <ConfigDetailActions>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ width: 7, height: 7, borderRadius: "50%", background: provider.loggedIn ? "#4ade80" : "var(--border)", display: "inline-block" }} />
-            <span style={{ fontSize: 11, color: provider.loggedIn ? "#4ade80" : "var(--text-dim)" }}>
+            <span style={{ width: 7, height: 7, borderRadius: "50%", background: provider.loggedIn ? "var(--success)" : "var(--border)", display: "inline-block" }} />
+            <span style={{ fontSize: 11, color: provider.loggedIn ? "var(--success)" : "var(--text-dim)" }}>
                {provider.loggedIn ? t("i18n.connected") : t("i18n.notConnected")}
             </span>
           </div>
@@ -1731,10 +1723,10 @@ function OAuthDetail({ provider, onRefresh, enabledModels, contextSettings }: {
           <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)" }}>{loginState.message}</p>
         )}
         {loginState.phase === "success" && (
-             <p style={{ margin: 0, fontSize: 12, color: "#4ade80" }}>{t("i18n.connectedSuccessfully")}</p>
+             <p style={{ margin: 0, fontSize: 12, color: "var(--success)" }}>{t("i18n.connectedSuccessfully")}</p>
         )}
         {loginState.phase === "error" && (
-          <p style={{ margin: 0, fontSize: 12, color: "#f87171" }}>{loginState.message}</p>
+          <p style={{ margin: 0, fontSize: 12, color: "var(--danger)" }}>{loginState.message}</p>
         )}
       </div>
 
@@ -1774,7 +1766,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, def
   const { t } = useI18n();
   const canSave = Boolean(llama ? serverUrl.trim() : apiKey.trim());
   const hasStoredKey = provider.configured || Boolean(provider.unresolved);
-  const statusColor = provider.configured ? "#4ade80" : provider.unresolved ? "#f87171" : undefined;
+  const statusColor = provider.configured ? "var(--success)" : provider.unresolved ? "var(--danger)" : undefined;
 
   async function handleSave() {
     if (!canSave || saving) return;
@@ -1787,22 +1779,18 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, def
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey: apiKey.trim(), ...(llama ? { serverUrl: serverUrl.trim() } : {}) }),
       });
-      const d = await res.json() as { error?: string; catalog?: { completed: boolean; reason?: string } };
-      if (!res.ok || d.error) {
-        setError(d.error ?? `HTTP ${res.status}`);
-      } else {
-        setApiKey("");
-        if (llama) {
-          setServerUrl("");
-          enabledModels.refresh();
-          if (!d.catalog?.completed) setError(t(d.catalog?.reason === "offline" ? "models.catalogOffline" : "models.catalogUnreachable"));
-        }
-        setSavedOk(true);
-        setTimeout(() => setSavedOk(false), 2000);
-        onRefresh();
+      const d = await readJsonOrThrow<{ catalog?: { completed: boolean; reason?: string } }>(res);
+      setApiKey("");
+      if (llama) {
+        setServerUrl("");
+        enabledModels.refresh();
+        if (!d.catalog?.completed) setError(t(d.catalog?.reason === "offline" ? "models.catalogOffline" : "models.catalogUnreachable"));
       }
+      setSavedOk(true);
+      setTimeout(() => setSavedOk(false), 2000);
+      onRefresh();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -1813,11 +1801,10 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, def
     setError(null);
     try {
       const res = await fetch(`/api/auth/api-key/${encodeURIComponent(provider.id)}`, { method: "DELETE" });
-      const d = await res.json() as { success?: boolean; error?: string };
-      if (!res.ok || d.error) setError(d.error ?? `HTTP ${res.status}`);
-      else onRefresh();
+      await readJsonOrThrow(res);
+      onRefresh();
     } catch (e) {
-      setError(String(e));
+      setError(errorMessage(e));
     } finally {
       setRemoving(false);
     }
@@ -1884,7 +1871,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, def
           disabled={saving || !canSave || savedOk}
           style={{
             padding: "6px 12px",
-            background: savedOk ? "#16a34a" : canSave ? "var(--accent)" : "var(--bg-panel)",
+            background: savedOk ? "var(--success)" : canSave ? "var(--accent)" : "var(--bg-panel)",
             border: "none", borderRadius: 5,
             color: savedOk ? "#fff" : canSave ? "var(--accent-contrast)" : "var(--text-dim)",
             cursor: (saving || !canSave || savedOk) ? "not-allowed" : "pointer",
@@ -1901,7 +1888,7 @@ function ApiKeyDetail({ provider, onRefresh, enabledModels, contextSettings, def
         </button>
       </div>
 
-      {error && <p style={{ margin: 0, fontSize: 12, color: "#f87171" }}>{error}</p>}
+      {error && <p style={{ margin: 0, fontSize: 12, color: "var(--danger)" }}>{error}</p>}
 
       <ProviderUsageSummary providerId={provider.id} enabled={provider.configured} />
 
@@ -1975,7 +1962,6 @@ function AddProviderPicker({
     cursor: "pointer",
     minWidth: 0,
     textAlign: "left",
-    transition: "border-color 0.12s, background 0.12s",
     width: "100%",
   };
 
@@ -1983,6 +1969,7 @@ function AddProviderPicker({
 
   return (
     <div
+      className="motion-open-backdrop"
       style={{ position: "fixed", inset: 0, zIndex: 1100, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center" }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       onKeyDown={(e) => {
@@ -1992,7 +1979,7 @@ function AddProviderPicker({
         onClose();
       }}
     >
-      <div style={{ width: 820, maxWidth: "calc(100vw - 32px)", maxHeight: "min(72vh, calc(100vh - 32px))", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, display: "flex", flexDirection: "column", boxShadow: "0 8px 32px rgba(0,0,0,0.22)", overflow: "hidden" }}>
+      <div className="motion-open-dialog" style={{ width: 820, maxWidth: "calc(100vw - 32px)", maxHeight: "min(72vh, calc(100vh - 32px))", background: "var(--bg)", border: "1px solid var(--border)", borderRadius: 10, display: "flex", flexDirection: "column", boxShadow: "0 8px 32px rgba(0,0,0,0.22)", overflow: "hidden" }}>
         {/* Search */}
         <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", flexShrink: 0, display: "flex", alignItems: "center", gap: 8 }}>
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--text-dim)", flexShrink: 0 }}>
@@ -2083,8 +2070,10 @@ function AddProviderPicker({
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
+export function ModelsConfig({ onClose, embedded = false, cwd = null, onDirtyChange }: {
   onClose: () => void; embedded?: boolean; cwd?: string | null;
+  /** Reports whether closing Settings would discard a models.json draft. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { t } = useI18n();
   const { openDetail, closeDetail } = useConfigDetailNavigation();
@@ -2092,6 +2081,8 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
   // apply immediately instead of waiting for this panel's Save button.
   const enabledModels = useEnabledModels(cwd);
   const [config, setConfig] = useState<ModelsJson>({ providers: {} });
+  /** models.json as last loaded or saved; the draft is dirty once it differs. */
+  const [savedConfig, setSavedConfig] = useState<ModelsJson | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -2157,6 +2148,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
       .then((d) => {
         const normalized = d.providers ? d : { ...d, providers: {} };
         setConfig(normalized);
+        setSavedConfig(normalized);
         savedProvidersRef.current = new Set(Object.keys(normalized.providers ?? {}));
         savedModelIdsRef.current = savedModelIds(normalized);
         setSavedNames(savedProviderNames(normalized));
@@ -2175,6 +2167,20 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
   useEffect(() => {
     if (selection) setLastSettingsSelection("models", JSON.stringify(selection));
   }, [selection]);
+
+  // A provider name typed but not applied is part of the draft, as Save writes it.
+  const pendingProviderName = providerNameDraft?.name.trim() ?? "";
+  const dirty = useMemo(() => {
+    if (loading || loadError || !savedConfig) return false;
+    if (providerNameDraft && config.providers?.[providerNameDraft.provider]
+      && pendingProviderName && pendingProviderName !== providerNameDraft.provider) return true;
+    return !sameModelsConfigDraft(config, savedConfig);
+  }, [config, loadError, loading, pendingProviderName, providerNameDraft, savedConfig]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   // A provider switch, or any other row opening its detail, leaves selection mode.
   useEffect(() => {
@@ -2221,7 +2227,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
         setSavedOk(false);
         setSaveError(null);
       } catch (error) {
-        setSaveError(String(error));
+        setSaveError(errorMessage(error));
       }
     },
   });
@@ -2485,32 +2491,30 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(draft),
       });
-      const d = await res.json() as { success?: boolean; error?: string };
-      if (!res.ok || d.error) setSaveError(d.error ?? `HTTP ${res.status}`);
-      else {
-        setSavedOk(true);
-        setTimeout(() => setSavedOk(false), 2000);
-        // models.json just changed under the switches: providers may have been
-        // renamed, models added, deleted or renamed. Re-verify the stored
-        // patterns against the new catalog and re-read.
-        const renames = [...renamesRef.current].map(([from, to]) => ({ from, to }));
-        const modelRenames = collectModelRenames(draft, savedModelIdsRef.current, renamesRef.current);
-        savedProvidersRef.current = new Set(Object.keys(draft.providers ?? {}));
-        savedModelIdsRef.current = savedModelIds(draft);
-        renamesRef.current.clear();
-        enabledModels.resync(renames, modelRenames);
-        // Runtime names follow the saved ids and `name`s. Until they arrive, the old runtime
-        // name still equals the old saved `name`, so both move together.
-        const nextSavedNames = savedProviderNames(draft);
-        void refreshAuthProviders().then((refreshed) => { if (refreshed) setSavedNames(nextSavedNames); });
-      }
+      await readJsonOrThrow(res);
+      setSavedOk(true);
+      setSavedConfig(draft);
+      setTimeout(() => setSavedOk(false), 2000);
+      // models.json just changed under the switches: providers may have been
+      // renamed, models added, deleted or renamed. Re-verify the stored
+      // patterns against the new catalog and re-read.
+      const renames = [...renamesRef.current].map(([from, to]) => ({ from, to }));
+      const modelRenames = collectModelRenames(draft, savedModelIdsRef.current, renamesRef.current);
+      savedProvidersRef.current = new Set(Object.keys(draft.providers ?? {}));
+      savedModelIdsRef.current = savedModelIds(draft);
+      renamesRef.current.clear();
+      enabledModels.resync(renames, modelRenames);
+      // Runtime names follow the saved ids and `name`s. Until they arrive, the old runtime
+      // name still equals the old saved `name`, so both move together.
+      const nextSavedNames = savedProviderNames(draft);
+      void refreshAuthProviders().then((refreshed) => { if (refreshed) setSavedNames(nextSavedNames); });
     } catch (e) {
       if (e instanceof ProviderEntryError) {
         setSaveError(t(PROVIDER_ENTRY_MESSAGES[e.problem], { provider: e.provider }));
         // pi would not load the entry: show it, to be filled in or deleted.
         setSelection({ type: "provider", name: e.provider });
       } else if (e instanceof ContextWindowError) setSaveError(t("models.contextInvalid", { model: e.model }));
-      else setSaveError(e instanceof ImageMaxBytesError ? t("models.imageMaxBytesInvalid", { model: e.model }) : String(e));
+      else setSaveError(e instanceof ImageMaxBytesError ? t("models.imageMaxBytesInvalid", { model: e.model }) : errorMessage(e));
     } finally {
       setSaving(false);
     }
@@ -2658,7 +2662,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
                     <ConfigSidebarText className="is-grow">{p.displayName}</ConfigSidebarText>
                     {p.unresolved && (
                       <span role="img" aria-label={t("models.storedKeyUnresolved")} title={t("models.storedKeyUnresolved")}
-                        style={{ width: 7, height: 7, borderRadius: "50%", background: "#f87171", flexShrink: 0 }} />
+                        style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--danger)", flexShrink: 0 }} />
                     )}
                     {scopeBadge(p.id)}
                   </ConfigSidebarItem>
@@ -2842,7 +2846,7 @@ export function ModelsConfig({ onClose, embedded = false, cwd = null }: {
 
         {/* Footer */}
         <ConfigFooter status={(loadError || saveError) ? (
-          <span style={{ color: "#f87171" }}>
+          <span style={{ color: "var(--danger)" }}>
             {loadError ? t("models.configUnreadable", { error: loadError }) : saveError}
           </span>
         ) : t("models.applyHelp")}>

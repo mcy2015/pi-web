@@ -28,15 +28,33 @@ test("the top bar's New button and Ctrl+Alt+N share one startNewSessionInCwd han
   assert.match(buttonSource, /sidebar\.newSessionTitle/, "its title names the cwd");
 });
 
-test("startNewSessionInCwd starts a fresh composer through handleNewSession", () => {
+test("startNewSessionInCwd starts where the sidebar's \"+\" would, and otherwise a fresh composer through handleNewSession", () => {
   const declaration = nodes.find((node) => ts.isVariableDeclaration(node) && node.name.getText(parsed) === "startNewSessionInCwd");
   const calls = [];
   const now = 1750000000000;
-  const context = createContext({
+  // No sidebar control at hand (the sidebar has not mounted): the fresh composer in the cwd, as before.
+  createContext({
+    sidebarControlRef: { current: null },
     handleNewSession: (id, cwd) => { calls.push([id, cwd]); },
     Date: { now: () => now },
     useCallback: (fn) => fn,
   });
-  script(`(${declaration.initializer.getText(parsed)})`).runInContext(context)("/some/cwd");
+  const run = (context) => script(`(${declaration.initializer.getText(parsed)})`).runInContext(context)("/some/cwd");
+  run(createContext({
+    sidebarControlRef: { current: null },
+    handleNewSession: (id, cwd) => { calls.push([id, cwd]); },
+    Date: { now: () => now },
+    useCallback: (fn) => fn,
+  }));
+  assert.deepEqual(calls, [[`kb-${now}`, "/some/cwd"]]);
+  // The sidebar's own start answered (a removed worktree's folder: the project's root, #1875): nothing else starts.
+  const started = [];
+  run(createContext({
+    sidebarControlRef: { current: { startNewSession: () => { started.push(true); return true; } } },
+    handleNewSession: () => { assert.fail("the sidebar's start must not be doubled by a second composer"); },
+    Date: { now: () => now },
+    useCallback: (fn) => fn,
+  }));
+  assert.deepEqual(started, [true]);
   assert.deepEqual(calls, [[`kb-${now}`, "/some/cwd"]]);
 });

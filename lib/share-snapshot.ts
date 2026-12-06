@@ -12,6 +12,7 @@ import {
 } from "./session-reader";
 import type { SharedSessionSnapshot } from "./share-types";
 import type { AgentMessage, SessionEntry } from "./types";
+import { inlineImageData } from "./image-content";
 
 export const MAX_SHARE_SNAPSHOT_BYTES = 25 * 1024 * 1024;
 
@@ -47,8 +48,9 @@ export function shareSizeCulprits(messages: AgentMessage[]): ShareSizeCulprit[] 
     if (Array.isArray(content)) {
       const mediaTypes: Record<string, number> = {};
       for (const block of content) {
-        if (block?.type === "image" && block.source?.type === "base64" && block.source.data) {
-          const mediaType = block.source.media_type ?? "image";
+        const inline = block?.type === "image" ? inlineImageData(block) : null;
+          if (inline) {
+          const mediaType = inline.mimeType || "image";
           mediaTypes[mediaType] = (mediaTypes[mediaType] ?? 0) + 1;
         }
       }

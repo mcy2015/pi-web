@@ -43,7 +43,7 @@ interface Props {
   onClose(restoreFocus: boolean): void;
 }
 
-const RANGE_CHOICES: readonly UsageRangeDays[] = [7, 30];
+const RANGE_CHOICES: readonly (7 | 30)[] = [7, 30];
 
 export function UsagePanel({ onClose }: Props) {
   const { t, locale } = useI18n();
@@ -224,7 +224,7 @@ export function UsagePanel({ onClose }: Props) {
                     aria-pressed={range === value}
                     onClick={() => setRange(value)}
                   >
-                    {t(`usage.range${value}`)}
+                    {t(value === 7 ? "usage.range7" : "usage.range30")}
                   </button>
                 ))}
               </span>

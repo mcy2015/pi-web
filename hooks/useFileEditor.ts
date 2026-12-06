@@ -64,7 +64,7 @@ function errorMessage(error: unknown): string {
  * One file in the editor: its state (`lib/harness/file-editor-state.ts`,
  * pure), the buffer's setter, save, reload and draft helpers. The hook loads
  * the file when it mounts and when `filePath` changes (meta, then bytes, then
- * a strict UTF-8 decode), saves through `POST ?type=write` with the loaded
+ * a strict UTF-8 decode), saves through `POST ?type=save` with the loaded
  * version, and follows the file's watch: a change on disk while the buffer is
  * clean reloads it, while it is dirty sets `diskChanged`.
  *

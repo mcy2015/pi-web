@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import type { MessageKey } from "@/lib/i18n/types";
 import { copyText } from "@/lib/clipboard";
 import type { ShareSizeCulprit } from "@/lib/share-snapshot";
 import { formatRelativeTime } from "@/lib/i18n/format";
@@ -39,7 +40,7 @@ export function shareCreateBody(durationDays: ShareDurationDays): string {
 }
 
 /** The choices a share's duration select offers, in display order. */
-export const SHARE_DURATION_OPTIONS: { value: ShareDurationDays; labelKey: string }[] = [
+export const SHARE_DURATION_OPTIONS: { value: ShareDurationDays; labelKey: MessageKey }[] = [
   { value: 1, labelKey: "share.duration1Day" },
   { value: 7, labelKey: "share.duration7Days" },
   { value: 30, labelKey: "share.duration30Days" },
@@ -73,7 +74,7 @@ export function shareLinkUrl(origin: string, code: string): string {
  * parameters: the size limit says so in its own words, anything else shows
  * the server's error (or its status when it sent none).
  */
-export function shareCreateFailure(data: { error?: string; code?: string; culprits?: ShareSizeCulprit[] }, status: number): { key: string; params?: { error: string }; culprits?: ShareSizeCulprit[] } {
+export function shareCreateFailure(data: { error?: string; code?: string; culprits?: ShareSizeCulprit[] }, status: number): { key: MessageKey; params?: { error: string }; culprits?: ShareSizeCulprit[] } {
   if (data.code === "too_large" || data.error === "too_large") {
     return data.culprits && data.culprits.length > 0 ? { key: "share.tooLarge", culprits: data.culprits } : { key: "share.tooLarge" };
   }

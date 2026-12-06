@@ -7,13 +7,13 @@ import { invalidateSessionListCache } from "@/lib/session-reader";
 import { startRpcSession } from "@/lib/rpc-manager";
 import { cwdMissingBody } from "@/lib/missing-cwd";
 import { isThinkingLevel } from "@/lib/thinking-levels";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, httpErrorStatus, refusal } from "@/lib/errors";
 import { appendSessionExecutionMode, executionModeToolNames, parseExecutionMode } from "@/lib/harness/execution-mode-state"; // fork: execution-mode
 
 function parseThinkingLevel(value: unknown): ThinkingLevel | undefined {
   if (value === undefined) return undefined;
   if (isThinkingLevel(value)) return value;
-  throw new Error(`Invalid thinking level: ${String(value)}`);
+  throw refusal(`Invalid thinking level: ${String(value)}`, 400);
 }
 // POST /api/agent/new  body: { cwd: string; type: string; message?: string; ... }
 // Spawns a brand-new pi session. Most calls immediately send the first command;
@@ -23,7 +23,9 @@ export async function POST(req: Request) {
   let commandType: string | undefined;
   let promptAccepted = false;
   try {
-    const body = await req.json() as { cwd?: string; [key: string]: unknown };
+    const body = await req.json().catch(() => {
+      throw refusal("Request body must be JSON", 400);
+    }) as { cwd?: string; [key: string]: unknown };
     const { cwd, ...command } = body;
     commandType = typeof command.type === "string" ? command.type : undefined;
 
@@ -47,7 +49,7 @@ export async function POST(req: Request) {
     // Use a one-time key so startRpcSession's lock doesn't conflict with real session ids
     const { provider, modelId, toolNames, thinkingLevel, ephemeral, mode: rawMode, ...promptCommand } = command as { provider?: string; modelId?: string; toolNames?: string[]; thinkingLevel?: unknown; ephemeral?: unknown; mode?: unknown; [key: string]: unknown };
     if ((provider && !modelId) || (!provider && modelId)) {
-      throw new Error("provider and modelId must be provided together");
+      throw refusal("provider and modelId must be provided together", 400);
     }
     if (ephemeral !== undefined && typeof ephemeral !== "boolean") {
       throw new Error("ephemeral must be a boolean");
@@ -113,6 +115,6 @@ export async function POST(req: Request) {
       ...(commandType === "prompt" && !promptAccepted
         ? { code: "prompt_rejected", accepted: false }
         : {}),
-    }, { status: 500 });
+    }, { status: httpErrorStatus(error) });
   }
 }

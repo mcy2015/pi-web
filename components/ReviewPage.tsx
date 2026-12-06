@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { DiffView } from "./FileViewer";
 import { useI18n } from "@/hooks/useI18n";
-import { usePrismLanguages } from "@/hooks/usePrismLanguages";
+import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { useTheme } from "@/hooks/useTheme";
 import { useReview, type ReviewState } from "@/hooks/useReview";
 import { hunkActionsAllowed, reviewGroups, type ReviewGroup } from "@/lib/review-status";
@@ -52,7 +52,7 @@ const DISABLED_STYLE: CSSProperties = { ...BUTTON_STYLE, opacity: 0.5, cursor: "
 // The file tree's own status colors (components/FileExplorer.tsx GIT_STATUS_COLORS), so the same
 // change reads the same in the tree and here.
 const BADGE_COLORS: Record<string, string> = {
-  A: "#4ade80", D: "#f87171", R: "#60a5fa", M: "#d6a84b", "?": "#4ade80", "!": "#f87171",
+  A: "var(--success)", D: "var(--danger)", R: "#60a5fa", M: "#d6a84b", "?": "var(--success)", "!": "var(--danger)",
 };
 
 // Prism language ids (lib/prism-languages.ts registers them all) by file extension.
@@ -179,9 +179,9 @@ export function ReviewView({ cwd, review }: { cwd: string; review: ReviewState }
         </span>
         {status && files.length > 0 && (
           <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 12, padding: "0 6px" }}>
-            <span style={{ color: "#4ade80" }}>+{status.additions}</span>
+            <span style={{ color: "var(--success)" }}>+{status.additions}</span>
             {" "}
-            <span style={{ color: "#f87171" }}>−{status.deletions}</span>
+            <span style={{ color: "var(--danger)" }}>−{status.deletions}</span>
           </span>
         )}
         <button
@@ -253,8 +253,8 @@ function Notice({ children, alert, style }: { children: ReactNode; alert?: boole
       role={alert ? "alert" : undefined}
       style={{
         margin: 12, padding: "8px 12px", borderRadius: 8, fontSize: 13,
-        border: `1px solid ${alert ? "#f87171" : "var(--border)"}`,
-        background: "var(--bg-panel)", color: alert ? "#f87171" : "var(--text-muted)",
+        border: `1px solid ${alert ? "var(--danger)" : "var(--border)"}`,
+        background: "var(--bg-panel)", color: alert ? "var(--danger)" : "var(--text-muted)",
         ...style,
       }}
     >
@@ -288,9 +288,9 @@ function FileRow({ file, cwd, selected, onSelect }: { file: GitFileStatus; cwd: 
       </span>
       {(additions > 0 || deletions > 0) && (
         <span style={{ flexShrink: 0, fontFamily: "var(--font-mono)", fontSize: 11 }}>
-          {additions > 0 && <span style={{ color: "#4ade80" }}>+{additions}</span>}
+          {additions > 0 && <span style={{ color: "var(--success)" }}>+{additions}</span>}
           {additions > 0 && deletions > 0 && " "}
-          {deletions > 0 && <span style={{ color: "#f87171" }}>−{deletions}</span>}
+          {deletions > 0 && <span style={{ color: "var(--danger)" }}>−{deletions}</span>}
         </span>
       )}
     </button>
@@ -307,7 +307,7 @@ function discardPrompt(file: GitFileStatus, tr: Translate): { message: string; c
 function FilePanel({ cwd, file, review, tr }: { cwd: string; file: GitFileStatus; review: ReviewState; tr: Translate }) {
   const [layout, setLayout] = useState<DiffLayout>("stacked");
   const language = useMemo(() => languageForPath(file.filePath), [file.filePath]);
-  const prismReady = usePrismLanguages(language !== "text");
+  const prismReady = usePrismLanguage(language, language !== "text");
   const { isDark } = useTheme();
   const groups = reviewGroups(file);
   const readOnly = groups.includes("conflict");

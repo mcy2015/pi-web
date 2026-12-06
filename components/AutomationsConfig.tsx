@@ -545,7 +545,7 @@ export function AutomationsConfig({ embedded = true, onClose }: { embedded?: boo
                   const duration = run.finishedAt !== null ? Math.max(1, Math.round((run.finishedAt - run.startedAt) / 1000)) : null;
                   return (
                     <ConfigDetailGridRow key={run.id} label={automation?.name ?? t("automations.deletedAutomation")} mono>
-                      <ConfigStatusDot {...(run.status === "failed" ? { color: "#ef4444" } : { active: run.status === "done" })} />
+                      <ConfigStatusDot {...(run.status === "failed" ? { color: "var(--danger)" } : { active: run.status === "done" })} />
                       {t(`automations.run.${run.status}`)}
                       {" · "}
                       {new Date(run.startedAt).toLocaleString()}

@@ -102,7 +102,7 @@ test("a project switch still drops subagent tabs but saves the current side tabs
     switchFileWorkspace: () => ({ tabs: [], activeTabId: null, open: false }),
     setGitGraphTabs() {},
     rememberSideTabs(key) { store.set(key, context.agentTabs.filter((tab) => tab.side)); },
-    setFileWorkspaceGeneration() {}, setFileTabs() {},
+    setFileWorkspaceGeneration() {}, setFileTabs() {}, setKeptFileTabIds() {},
     setAgentTabs(update) { context.agentTabs = update(context.agentTabs); },
     setActiveFileTabId(value) { context.activeFileTabId = value; },
     setRightPanelOpen(value) { context.rightPanelOpen = value; },

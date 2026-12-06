@@ -12,6 +12,7 @@ import { tags } from "@lezer/highlight";
 import type { useFileEditor } from "@/hooks/useFileEditor";
 import type { FileEditorState } from "@/lib/harness/file-editor-state";
 import { useI18n } from "@/hooks/useI18n";
+import type { MessageKey } from "@/lib/i18n/types";
 import { useTheme } from "@/hooks/useTheme";
 
 /**
@@ -70,7 +71,7 @@ export interface FileEditorOverlayProps {
 }
 
 /** The reducer's `reason` values to the message key suffixes (`too-large` and `non-utf8` are camelCase in the keys). */
-const REASON_KEYS: Record<string, string> = { binary: "binary", "too-large": "tooLarge", "non-utf8": "nonUtf8" };
+const REASON_KEYS = { binary: "harness.editor.binary", "too-large": "harness.editor.tooLarge", "non-utf8": "harness.editor.nonUtf8" } as const satisfies Record<string, MessageKey>;
 
 /**
  * Marks the doc replacement that mirrors the hook's text into the view, so the
@@ -319,8 +320,8 @@ export function FileEditorOverlay({
   if (state.error) {
     // A failed load is the whole status and Reload reads the file again; a failed save keeps the buffer, which Reload would discard, so it only closes.
     const loadFailure = state.status === "error";
-    const reasonKey = state.reason ? (REASON_KEYS[state.reason] ?? state.reason) : null;
-    const message = reasonKey ? t(`harness.editor.${reasonKey}`) : state.error.message;
+    const reasonKey = state.reason ? REASON_KEYS[state.reason as keyof typeof REASON_KEYS] : undefined;
+    const message = reasonKey ? t(reasonKey) : state.error.message;
     bars.push(
       <div key="error" role="status" aria-live="polite" style={barStyle}>
         <span style={{ color: "var(--accent)", fontWeight: 600 }}>{t("harness.editor.error")}</span>

@@ -167,7 +167,7 @@ export async function withChatWrapper<T>(
     if (!wrapper || !wrapper.isAlive()) {
       return { error: "The session is no longer running; send a message first." };
     }
-    return await operation(wrapper, sessionId);
+    return operation(wrapper, sessionId);
   });
 }
 

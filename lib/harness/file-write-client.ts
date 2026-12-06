@@ -19,7 +19,7 @@ export class FileWriteClientError extends Error {
 }
 
 /** `holder`: the page that holds the stream, for the Debug panel's list of open watches. */
-export function filesApiUrl(filePath: string, type: FilesApiType | "write", params?: { holder?: string }): string {
+export function filesApiUrl(filePath: string, type: FilesApiType | "save", params?: { holder?: string }): string {
   const search = new URLSearchParams({ type });
   if (params?.holder) search.set("holder", params.holder);
   return `/api/files/${encodeFilePathForApi(filePath)}?${search.toString()}`;
@@ -65,7 +65,8 @@ export async function fetchFileBytes(filePath: string): Promise<Uint8Array> {
 }
 
 /**
- * Replaces the file with `content` (`POST ?type=write`). `expectedVersion` is
+ * Replaces the file with `content` (`POST ?type=save`; `?type=write` is upstream's in-place
+ * edit of the file viewer, ADR 0009, with another body). `expectedVersion` is
  * the version the buffer was loaded from; a file changed on disk since is a
  * 409 (`FileWriteClientError` with `currentVersion`), never overwritten.
  * Without it the write goes through whatever the disk holds.
@@ -75,7 +76,7 @@ export async function writeFileContent(
   content: string,
   expectedVersion?: string,
 ): Promise<{ version: string; size: number }> {
-  const response = await fetch(filesApiUrl(filePath, "write"), {
+  const response = await fetch(filesApiUrl(filePath, "save"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content, expectedVersion }),

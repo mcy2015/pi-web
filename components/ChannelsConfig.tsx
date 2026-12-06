@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import type { MessageKey } from "@/lib/i18n/types";
 import {
   ConfigButton,
   ConfigDetail,
@@ -42,7 +43,7 @@ interface StatusLine {
 }
 
 /** The sidebar row's state, in the MCP rows' vocabulary. */
-function channelRowState(status: TelegramStatus): { tone: "on" | "off" | "error"; badge: string } {
+function channelRowState(status: TelegramStatus): { tone: "on" | "off" | "error"; badge: MessageKey } {
   if (!status.config.tokenSet) return { tone: "off", badge: "channels.badge.unconfigured" };
   if (!status.config.enabled) return { tone: "off", badge: "channels.badge.off" };
   if (status.lastError) return { tone: "error", badge: "channels.badge.error" };
@@ -52,7 +53,7 @@ function channelRowState(status: TelegramStatus): { tone: "on" | "off" | "error"
 function statusDot(tone: "on" | "off" | "error"): { active?: boolean; color?: string } {
   if (tone === "on") return { active: true };
   if (tone === "off") return { active: false };
-  return { color: "#ef4444" };
+  return { color: "var(--danger)" };
 }
 
 async function postChannels(body: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
