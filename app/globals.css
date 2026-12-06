@@ -817,6 +817,8 @@ html.dark .web-login-error {
 .shared-session-expired-body {
   margin: 0;
   color: var(--text-muted);
+}
+
 /* The reveal toggle sits beside the password field: a quiet icon button, not
    the accent-filled submit. */
 .web-login-form .web-login-reveal {
