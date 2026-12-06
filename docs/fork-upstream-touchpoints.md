@@ -47,6 +47,17 @@ Upstream v0.21.0 moved code the fork had touched into new files; git does not fo
 
 Deliberately untouched in Phase 1: `components/AppShell.tsx` (no right-panel tab), `lib/panel-*.ts`, `lib/settings-navigation.ts` (no new section), `lib/session-ui-state*.ts`, `components/FileExplorer.tsx`, `lib/subagent-runtime.ts`.
 
+Chat minimap restyle (ZCode-style rail, 2026-12-04) — a rework of an upstream component's render, not a registration point; a merge conflict in these files is resolved as ours, and upstream's fixes to the measuring/navigation code are re-applied by hand:
+
+| File | Anchor | What | Lines | Status |
+|---|---|---|---|---|
+| `components/ChatMinimap.tsx` + `ChatMinimap.module.css` | the whole render (from `if (!visible) return null;`), the imports | a hairline rail on the chat's left edge: a dot per turn, a viewport thumb, one hover card (`previewText`); the list panel, heading jumps, serial numbers and the hover lock are gone | ~+600/−700 | done (2026-12-04) |
+| `components/ChatWindow.tsx` | `<ChatMinimap/>` moved before the scroll container; the `#788` comment | the rail sits on the left, the scrollbar keeps the right | 12 moved | done (2026-12-04) |
+| `lib/minimap-preview-lock.ts` (+ `.test.mjs`) | deleted | the lock's storage went with it; `lib/agent-strip-lock.test.mjs` lost its "separate choices" case | −2 files | done (2026-12-04) |
+| `lib/i18n/messages/{en,zh-CN,zh-TW,ko}.ts` | `chatMinimap.*` (in the fork block at the top of each pack) | `noAssistantText` added; `lockPreview`/`unlockPreview` removed | 4 × (+1/−2) | done (2026-12-04; ko 2026-12-06) |
+| `e2e/run.mjs` | `readMinimapTurn`, the compaction jump | read the first turn's card (user text + earlier row) instead of the list; jump through the card's reply row | ~25 | done (2026-12-04) |
+| `components/AgentMiniStrip.tsx`, `components/LockToggle.tsx`, `lib/browser-flag.ts`, `lib/types.ts`, `lib/session-reader.ts` | comments naming the minimap | comments only | 5 × 1 | done (2026-12-04) |
+
 ## Pre-Phase-1 fork touches (backfilled 2026-12-03 from `git diff upstream/main...HEAD`, upstream/main @ ec920b1f)
 
 These predate the harness layer and the touchpoint discipline; each is listed with what the fork changed there, so an upstream merge knows where to look. Line numbers are not tracked for them — locate by the summary. Phase 1 的触点见上表；这些文件中已被上表登记的部分不在此重复，下表只写该文件里 Phase 1 之外的改动。

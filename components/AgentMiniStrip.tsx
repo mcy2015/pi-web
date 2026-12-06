@@ -28,7 +28,7 @@ const LOCK_FOCUS_KEY = "\0lock";
  * One row under the chat toolbar while the main chat shows a subagent or a side chat (#1658):
  * the way back to the main agent and every other member, so typing into a child never looks
  * like talking to the parent. The Agents button swaps it for the full switcher and back. The
- * lock at its right end (the minimap's padlock) keeps it on the main agent as well.
+ * lock at its right end keeps it on the main agent as well.
  */
 export function AgentMiniStrip({ rootSession, members, selectedSessionId, runningSessionIds, onSelectSession, locked, onToggleLock }: Props) {
   const { t } = useI18n();

@@ -154,7 +154,8 @@ interface Props {
   /** Keeps the completion sound's audio running until the returned release is called. */
   holdAudio?: () => () => void;
 }
-const CHAT_MINIMAP_WIDTH = 36;
+/** The notices and the scroll-to-bottom button keep this far from the chat's right edge, where the message list's scrollbar sits. */
+const CHAT_RIGHT_GUTTER = 36;
 const CHAT_COLUMN_PADDING = 16;
 
 // One update check per page. Every fresh composer mounts the header again
@@ -1122,7 +1123,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             top: 12,
             bottom: 12,
             left: 0,
-            right: isMobile ? 0 : CHAT_MINIMAP_WIDTH,
+            right: isMobile ? 0 : CHAT_RIGHT_GUTTER,
             zIndex: 40,
             display: "flex",
             // Toasts live in the top-right corner
@@ -1149,10 +1150,21 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           />
         )}
         {!isEmptyNew && <>
+        {isMobile || pendingScrollRestore ? null : (
+          <ChatMinimap
+            messages={messages}
+            getStreamingMessage={getStreamingMessage}
+            scrollContainer={scrollContainerRef}
+            messageRefs={messageRefs}
+            onRevealHistory={revealHistoryForMinimap}
+            turnsBefore={earlierTurnCount}
+            turnAnchors={turnAnchors}
+          />
+        )}
         <div
           ref={scrollContainerRef}
           // The message list is the one place long output has to be dragged through,
-          // so it shows its scrollbar instead of hiding it behind the minimap (#788).
+          // so it shows its scrollbar instead of hiding it (#788).
           // A stable gutter keeps the centred column from shifting when a short
           // session grows past one screen.
           className="scrollbar-subtle min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-gutter:stable]"
@@ -1463,17 +1475,6 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             </div>
           </div>
         </div>
-        {isMobile || pendingScrollRestore ? null : (
-          <ChatMinimap
-            messages={messages}
-            getStreamingMessage={getStreamingMessage}
-            scrollContainer={scrollContainerRef}
-            messageRefs={messageRefs}
-            onRevealHistory={revealHistoryForMinimap}
-            turnsBefore={earlierTurnCount}
-            turnAnchors={turnAnchors}
-          />
-        )}
         </>}
       </div>
 
@@ -1492,7 +1493,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               position: "absolute",
               bottom: "100%",
               left: 0,
-              right: isMobile ? 0 : CHAT_MINIMAP_WIDTH,
+              right: isMobile ? 0 : CHAT_RIGHT_GUTTER,
               display: "flex",
               justifyContent: "center",
               paddingBottom: 10,

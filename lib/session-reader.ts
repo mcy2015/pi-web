@@ -849,11 +849,11 @@ function turnAnchorShape(entry: SessionEntry): TurnAnchorMessage | null {
 /**
  * Turns on the branch above a page (`page[0]` is its oldest entry): the anchors
  * the chat would group by (#791), from getTurnAnchors() over the branch down to
- * the page's end. The minimap numbers loaded turns from it, so a turn keeps its
- * number as older pages load. An anchor at the page's start that only the reply
- * above it makes one (an extension's message that opened a run) counts too:
- * the chat has no reply above its first message, so it shows that turn as the
- * page's leading segment, like a turn whose anchor is on the page above.
+ * the page's end. The minimap's card counts the unloaded turns from it. An
+ * anchor at the page's start that only the reply above it makes one (an
+ * extension's message that opened a run) counts too: the chat has no reply
+ * above its first message, so it shows that turn as the page's leading
+ * segment, like a turn whose anchor is on the page above.
  */
 function countTurnsBefore(entries: readonly SessionEntry[], page: readonly SessionEntry[]): number {
   const byId = new Map<string, SessionEntry>();

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 
 registerHooks({
@@ -20,22 +18,65 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { AssistantOutline, countToolCalls } = await jiti.import("./ChatMinimap.tsx");
+const { countToolCalls, previewText } = await jiti.import("./ChatMinimap.tsx");
 
-test("renders math in headings without disabling heading navigation", () => {
-  const html = renderToStaticMarkup(
-    React.createElement(AssistantOutline, {
-      markdown: String.raw`# Inline $f_{k,t+1}$
+test("the card shows a reply's text without its markdown", () => {
+  const markdown = String.raw`## Done
 
-## Parentheses \(x^2 + y^2\)`,
-      onHeadingClick() {},
-    }),
-  );
+- **bold** and *italic*, __also bold__, ~~gone~~, ` + "`code_here`" + String.raw` and snake_case_name
+- [a link](https://example.invalid) and ![an image](https://example.invalid/a.png)
+- [x] a finished task
 
-  assert.match(html, /class="katex"/);
-  assert.match(html, /data-preview-heading-index="0"/);
-  assert.match(html, /data-preview-heading-index="1"/);
-  assert.doesNotMatch(html, /disabled=""/);
+> quoted
+
+` + "```js" + String.raw`
+console.log('kept');
+` + "```" + String.raw`
+
+---
+
+| Kind | Text |
+| --- | --- |
+| a | b |`;
+
+  assert.equal(previewText(markdown), [
+    "Done",
+    "bold and italic, also bold, gone, code_here and snake_case_name",
+    "a link and an image",
+    "a finished task",
+    "quoted",
+    "console.log('kept');",
+    "| Kind | Text |",
+    "| --- | --- |",
+    "| a | b |",
+  ].join("\n"));
+});
+
+test("code keeps its marks: fenced lines that look like markdown, inline code with asterisks, and < that is not a tag", () => {
+  const markdown = [
+    "```sh",
+    "# install deps",
+    "* not a list",
+    "> not a quote",
+    "```",
+    "",
+    "Use `*args, **kwargs` and `__init__`; if x<5 and y>3 then <b>bold</b>",
+    "",
+    "```",
+  ].join("\n");
+
+  assert.equal(previewText(markdown), [
+    "# install deps",
+    "* not a list",
+    "> not a quote",
+    "Use *args, **kwargs and __init__; if x<5 and y>3 then bold",
+  ].join("\n"));
+});
+
+test("the card's text keeps underscores inside words and math, and empty stays empty", () => {
+  assert.equal(previewText("$f_{k,t+1}$ and `a_b`"), "$f_{k,t+1}$ and a_b");
+  assert.equal(previewText("already plain"), "already plain");
+  assert.equal(previewText(""), "");
 });
 
 test("counts tool calls per assistant reply, including replies that also answer", () => {

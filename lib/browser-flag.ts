@@ -1,6 +1,6 @@
 /**
  * A per-browser on/off choice kept in localStorage under its own key, off
- * unless saved on: the minimap's hover-preview lock, the Agents strip's lock.
+ * unless saved on: the Agents strip's lock.
  * Best-effort: privacy mode or quota errors fall back to off and never throw.
  */
 

@@ -387,8 +387,8 @@ try {
     const sentinel = page.getByText("Scroll up to load earlier messages", { exact: true });
     await sentinel.waitFor({ state: "attached" });
     assert.equal(await page.getByText(text(4949), { exact: true }).count(), 0);
-    // The minimap numbers turns from the session's first, not the loaded page's (#791):
-    // e0..e4949 hold 2475 user messages, so the turn asking text(4998) is 2500.
+    // The minimap counts unloaded turns from the session's first, not the loaded page's (#791):
+    // e0..e4949 hold 2475 user messages, so the page's first turn, text(4950), has 2475 before it.
     const readMinimapTurn = async (screenshot) => {
       const node = page.locator("[data-minimap-node-index='0']");
       await node.waitFor();
@@ -396,9 +396,8 @@ try {
       assert.ok(rect);
       await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
       const preview = page.locator("[data-minimap-preview-box]");
-      const turn = preview.locator("[data-minimap-preview-index]").filter({ hasText: text(4998) });
       const result = {
-        number: await turn.locator("span[aria-hidden='true']").first().textContent(),
+        user: await preview.locator("[data-minimap-preview-user='0']").textContent(),
         earlier: await preview.locator("[data-minimap-preview-earlier]").textContent(),
       };
       await page.screenshot({ path: join(artifacts, screenshot) });
@@ -407,7 +406,7 @@ try {
       return result;
     };
     if (viewport.width > 600) {
-      assert.deepEqual(await readMinimapTurn("minimap-turns-first-page.png"), { number: "2500", earlier: "Earlier turns not loaded: 2475. Click to load" });
+      assert.deepEqual(await readMinimapTurn("minimap-turns-first-page.png"), { user: text(4950), earlier: "Earlier turns not loaded: 2475. Click to load" });
     }
 
     // Exercise the real IntersectionObserver and prepend path, twice.
@@ -445,19 +444,19 @@ try {
     assert.deepEqual(rendered.filter((value) => value !== text(0)),
       Array.from({ length: 5000 - oldest }, (_, i) => text(oldest + i)), "Missing, reordered, or duplicate chat messages");
     if (viewport.width > 600) {
-      // The minimap lists the turns again a moment after a page lands (its
-      // measure is throttled), while `turnsBefore` changes with the page: read
-      // too soon, the last page's turns are numbered from the new count.
+      // The minimap measures again a moment after a page lands (its measure is
+      // throttled), while `turnsBefore` changes with the page: read too soon,
+      // the first dot is still the previous page's first turn.
       let paged;
       for (let attempt = 0; attempt < 20; attempt++) {
         paged = await readMinimapTurn("minimap-turns-paged.png");
-        if (paged.number === "2500") break;
+        if (paged.user === text(oldest)) break;
         await page.waitForTimeout(100);
       }
       assert.deepEqual(paged, {
-        number: "2500",
+        user: text(oldest),
         earlier: `Earlier turns not loaded: ${oldest / 2}. Click to load`,
-      }, "Loading older pages must not renumber minimap turns");
+      }, "Loading older pages must count the unloaded turns from the session's first");
     }
     await page.screenshot({ path: join(artifacts, `history-${viewport.width}.png`) });
 
@@ -533,11 +532,11 @@ try {
       await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
       const preview = page.locator("[data-minimap-preview-box]");
       await preview.getByRole("button", { name: "E2E compaction anchor", exact: true }).waitFor();
-      await preview.getByRole("button", { name: "E2E compacted heading", exact: true }).click();
+      await preview.locator("[data-minimap-preview-assistant='0-0']").click();
       await page.waitForFunction(() => {
-        const heading = document.querySelector("[data-entry-id='answer'] h2");
-        const scroll = heading?.closest(".overflow-y-auto");
-        return heading && scroll && Math.abs(heading.getBoundingClientRect().top
+        const answer = document.querySelector("[data-entry-id='answer']");
+        const scroll = answer?.closest(".overflow-y-auto");
+        return answer && scroll && Math.abs(answer.getBoundingClientRect().top
           - scroll.getBoundingClientRect().top - scroll.clientHeight * 0.3) < 5;
       });
       await page.screenshot({ path: join(artifacts, "compaction-minimap.png") });
