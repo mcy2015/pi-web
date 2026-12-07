@@ -1,93 +1,77 @@
-/* The rail: a hairline down the chat's left edge, a dot per turn and a thumb
-   for the viewport. Hovering opens one card beside the pointer. */
+/* The rail is a ruler down the chat's left edge: one 2px tick per turn, 10px
+   apart, centred in the chat's height. Hovering lengthens the tick under the
+   pointer and its neighbours and opens one card beside it. The sizes and
+   shades are measured off ZCode's rail (8/15/21/24px wide; #c4c4c4 to #171717). */
 .rail {
   position: relative;
   flex-shrink: 0;
-  width: 20px;
+  width: 40px;
   cursor: pointer;
   user-select: none;
 }
 
-/* Turns the server has not sent yet (#791): a dotted stub above the first dot. */
+/* Turns the server has not sent yet (#791): the ruler continues upward from
+   the first tick as a dotted line, under the first tick's own shade so it
+   reads as a continuation and not as ticks of its own. */
 .earlier {
   position: absolute;
-  top: 0;
-  left: 50%;
+  left: 16.5px;
   width: 1px;
-  height: 12px;
-  background: repeating-linear-gradient(to bottom, var(--text-dim) 0 2px, transparent 2px 4px);
-  transform: translateX(-50%);
+  height: 10px;
+  background: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--text) 26%, var(--bg)) 0 2px,
+    transparent 2px 4px
+  );
 }
 
-.line {
-  position: absolute;
-  left: 50%;
-  width: 1px;
-  background: var(--border);
-  transform: translateX(-50%);
-  transition: background 120ms ease;
-}
-
-.rail:hover .line {
-  background: color-mix(in srgb, var(--text-dim) 55%, var(--border));
-}
-
-/* A scrollbar's thumb: the viewport's share of the chat, at its place in it. */
-.thumb {
-  position: absolute;
-  left: 50%;
-  width: 3px;
-  margin-left: -1.5px;
-  border-radius: 2px;
-  background: var(--text-muted);
-  opacity: 0.5;
-  transition: opacity 120ms ease;
-  pointer-events: none;
-}
-
-.rail:hover .thumb {
-  opacity: 1;
-}
-
-.node {
+.cell {
   position: absolute;
   left: 0;
   right: 0;
   display: flex;
   align-items: center;
-  justify-content: center;
-  transform: translateY(-50%);
   pointer-events: none;
 }
 
-.dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--text-dim) 40%, transparent);
-  transition: transform 100ms ease, background 100ms ease;
+.tick {
+  display: block;
+  height: 2px;
+  margin-left: 13px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--text) 26%, var(--bg));
+  transition: width 80ms ease-out, background-color 120ms ease;
 }
 
-.dotActive {
-  background: var(--text-muted);
+.tickNext {
+  background: color-mix(in srgb, var(--text) 31%, var(--bg));
 }
 
-.dotNearest {
+.tickNear {
+  background: color-mix(in srgb, var(--text) 37%, var(--bg));
+}
+
+.tickActive {
   background: var(--text);
-  transform: scale(1.4);
 }
 
+/* The card: white, no border, a shadow that falls more below than above. Its
+   left edge is 33px right of the ticks' (10px past the 24px active tick). */
 .card {
   position: absolute;
-  left: calc(100% + 8px);
+  left: 46px;
   z-index: 100;
-  width: 300px;
-  max-width: calc(100vw - 48px);
-  padding: 10px 12px;
-  border: 1px solid var(--border);
+  box-sizing: border-box;
+  width: 318px;
+  max-width: calc(100vw - 96px);
+  padding: 12px 14px 10px;
   border-radius: 8px;
   background: var(--bg);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--text) 5%, transparent),
+    0 1px 3px rgba(0, 0, 0, 0.04),
+    0 4px 12px rgba(0, 0, 0, 0.06),
+    0 12px 28px rgba(0, 0, 0, 0.07);
   pointer-events: auto;
   cursor: default;
   user-select: text;
@@ -97,26 +81,27 @@
   display: block;
   width: 100%;
   margin: 0 0 6px;
-  padding: 4px 8px;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  color: var(--text-dim);
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 55%, var(--bg));
   font-family: inherit;
   font-size: 12px;
   line-height: 16px;
   text-align: left;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
   cursor: pointer;
-  transition: color 100ms ease, background 100ms ease;
 }
 
 .earlierRow:hover {
   color: var(--text);
-  background: var(--bg-hover);
 }
 
-.user,
-.assistant {
+/* 13.3px is what ZCode's card measures: 21 full-width characters to a line
+   inside its 318px card. */
+.title,
+.body {
   display: block;
   width: 100%;
   margin: 0;
@@ -124,13 +109,19 @@
   border: 0;
   background: transparent;
   font-family: inherit;
+  font-size: 13.3px;
+  line-height: 20px;
   text-align: left;
-  cursor: pointer;
-  transition: color 100ms ease;
 }
 
-.userText,
-.assistantText {
+.title {
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.titleText,
+.bodyText {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -138,49 +129,28 @@
   -webkit-box-orient: vertical;
 }
 
-.userText {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
+.titleText {
   -webkit-line-clamp: 3;
   line-clamp: 3;
 }
 
-.assistant {
-  margin-top: 4px;
-}
-
-.assistantText {
-  color: var(--text-muted);
-  font-size: 13px;
+.body {
+  margin-top: 8px;
+  color: color-mix(in srgb, var(--text) 83%, var(--bg));
   font-weight: 400;
-  line-height: 18px;
+}
+
+.bodyText {
   -webkit-line-clamp: 3;
   line-clamp: 3;
 }
 
-.user:hover .userText,
-.assistant:hover .assistantText {
-  color: var(--accent);
+button.body {
+  cursor: pointer;
 }
 
-.empty {
-  margin-top: 4px;
-  color: var(--text-dim);
-  font-size: 13px;
-  line-height: 18px;
-}
-
-.tools {
-  margin-top: 6px;
-  color: var(--text-dim);
-  font-size: 11px;
-  line-height: 14px;
-}
-
-.user:focus-visible,
-.assistant:focus-visible,
+.title:focus-visible,
+.body:focus-visible,
 .earlierRow:focus-visible {
   outline: 1px solid var(--text-muted);
   outline-offset: 2px;

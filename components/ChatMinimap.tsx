@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useCallback, type RefObject } from "react";
 import { hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
@@ -19,13 +19,13 @@ interface Props {
   turnAnchors: readonly boolean[];
 }
 
-const MAX_NODE_GAP = 50;
-const MINIMAP_PADDING = 12;
-const MIN_THUMB_HEIGHT = 16;
+// The rail is a ruler: one tick per turn, this far apart, the whole row of
+// them centred in the chat's height (shrunk to fit when there are many).
+const TICK_PITCH = 10;
+const TICK_HEIGHT = 2;
 const PREVIEW_HIDE_DELAY = 250;
-const NAVIGATION_ACTIVE_LOCK_MS = 1600;
-/** The card opens with its first line beside the pointer, not under it. */
-const CARD_POINTER_OFFSET = 10;
+/** The card's top edge sits this far above the tick it previews. */
+const CARD_TICK_OFFSET = 3;
 
 interface AssistantPreview {
   text: string;
@@ -41,9 +41,14 @@ interface TurnInfo {
 }
 
 interface NodeInfo {
-  topRatio: number;
   targetTurn: TurnInfo;
   index: number;
+}
+
+interface TickLayout {
+  /** The first tick's top, in px inside the rail. */
+  top: number;
+  pitch: number;
 }
 
 function getUserPreview(message: UserMessage | CustomMessage): string {
@@ -108,43 +113,23 @@ function getAssistantAnswerPreview(message: AgentMessage | Partial<AgentMessage>
 }
 
 function createTurnNodes(turns: TurnInfo[]): NodeInfo[] {
-  return turns.map((turn, index) => ({
-    topRatio: 0,
-    targetTurn: turn,
-    index,
-  }));
+  return turns.map((turn, index) => ({ targetTurn: turn, index }));
 }
 
-interface NodeLayout {
-  nodes: NodeInfo[];
-  gap: number;
+function layoutTicks(count: number, railHeight: number): TickLayout {
+  if (count <= 0 || railHeight <= 0) return { top: 0, pitch: TICK_PITCH };
+  const natural = (count - 1) * TICK_PITCH + TICK_HEIGHT;
+  if (natural <= railHeight) return { top: (railHeight - natural) / 2, pitch: TICK_PITCH };
+  return { top: 0, pitch: (railHeight - TICK_HEIGHT) / (count - 1) };
 }
 
-/** Dots sit an even distance apart (at most MAX_NODE_GAP) rather than at
- *  their scroll positions: a turn's place in the chat is the thumb's to show. */
-function layoutNodes(allNodes: NodeInfo[], minimapHeight: number): NodeLayout {
-  if (allNodes.length === 0) {
-    return { nodes: [], gap: MAX_NODE_GAP };
-  }
-
-  const height = Math.max(1, minimapHeight);
-  const usableHeight = Math.max(0, height - 2 * MINIMAP_PADDING);
-  if (allNodes.length === 1) {
-    return {
-      nodes: [{ ...allNodes[0], topRatio: MINIMAP_PADDING / height }],
-      gap: MAX_NODE_GAP,
-    };
-  }
-
-  const naturalGap = usableHeight / (allNodes.length - 1);
-  const gap = Math.min(MAX_NODE_GAP, naturalGap);
-  return {
-    nodes: allNodes.map((node, index) => ({
-      ...node,
-      topRatio: (MINIMAP_PADDING + index * gap) / height,
-    })),
-    gap,
-  };
+/** The ticks next to the one under the pointer lengthen and darken with
+ *  their distance from it (measured off ZCode's rail: 8, 15, 21, 24px). */
+function tickWidth(distance: number): number {
+  if (distance === 0) return 24;
+  if (distance === 1) return 21;
+  if (distance === 2) return 15;
+  return 8;
 }
 
 export const ChatMinimap = memo(function ChatMinimap({
@@ -159,24 +144,18 @@ export const ChatMinimap = memo(function ChatMinimap({
   const { t } = useI18n();
   const [visible, setVisible] = useState(false);
   const [allNodes, setAllNodes] = useState<NodeInfo[]>([]);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  const [minimapHeight, setMinimapHeight] = useState(600);
+  const [railHeight, setRailHeight] = useState(0);
   const [hovered, setHovered] = useState(false);
   /** The pointer's y inside the rail, null once it left. */
   const [pointerY, setPointerY] = useState<number | null>(null);
-  const [thumb, setThumb] = useState({ top: 0, height: 0 });
   const [cardTop, setCardTop] = useState(0);
   const draggingRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const cardHeightRef = useRef(0);
   const allNodesRef = useRef<NodeInfo[]>([]);
-  const nodeLayoutRef = useRef<NodeLayout>({
-    nodes: [],
-    gap: MAX_NODE_GAP,
-  });
+  const layoutRef = useRef<TickLayout>({ top: 0, pitch: TICK_PITCH });
   const previewHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activeNodeLockRef = useRef<{ index: number; until: number } | null>(null);
   const pendingNavigationRef = useRef<{
     nodeIndex: number;
     target: "user" | "assistant";
@@ -188,63 +167,16 @@ export const ChatMinimap = memo(function ChatMinimap({
   const turnAnchorsRef = useRef(turnAnchors);
   turnAnchorsRef.current = turnAnchors;
 
-  const nodeLayout = useMemo(
-    () => layoutNodes(allNodes, minimapHeight),
-    [allNodes, minimapHeight],
-  );
-  const { nodes: positionedNodes, gap: nodeGap } = nodeLayout;
-  nodeLayoutRef.current = nodeLayout;
+  const layout = layoutTicks(allNodes.length, railHeight);
+  layoutRef.current = layout;
 
-  const lockActiveNode = useCallback((index: number) => {
-    activeNodeLockRef.current = {
-      index,
-      until: Date.now() + NAVIGATION_ACTIVE_LOCK_MS,
-    };
-    setActiveIndex(index);
-  }, []);
-
-  const syncActiveNode = useCallback((scrollEl: HTMLDivElement, nextNodes: NodeInfo[]) => {
-    const activeLock = activeNodeLockRef.current;
-    if (activeLock && Date.now() < activeLock.until) {
-      setActiveIndex(activeLock.index);
-      return;
-    }
-    activeNodeLockRef.current = null;
-
-    const measuredNodes = nextNodes.filter((node) => node.targetTurn.scrollTop !== null);
-    if (measuredNodes.length === 0) {
-      setActiveIndex(null);
-      return;
-    }
-    const focusTop = scrollEl.scrollTop + scrollEl.clientHeight * 0.3;
-    const nextActiveNode = measuredNodes.reduce((bestNode, node) => (
-      Math.abs((node.targetTurn.scrollTop ?? 0) - focusTop)
-        < Math.abs((bestNode.targetTurn.scrollTop ?? 0) - focusTop)
-        ? node
-        : bestNode
-    ), measuredNodes[0]);
-    setActiveIndex(nextActiveNode.index);
-  }, []);
-
-  /** The thumb is a scrollbar's: the viewport's share of the scroll height, at
-   *  the viewport's place in the scroll range. */
-  const updateScroll = useCallback(() => {
+  const syncSize = useCallback(() => {
     const scrollEl = scrollContainer.current;
     if (!scrollEl) return;
-    const scrollable = scrollEl.scrollHeight - scrollEl.clientHeight;
-    const currentNodes = allNodesRef.current;
-    setVisible(scrollable > 20);
-    syncActiveNode(scrollEl, currentNodes);
-
-    const railHeight = containerRef.current?.clientHeight ?? 0;
-    if (railHeight <= 0 || scrollEl.scrollHeight <= 0) return;
-    const height = Math.min(railHeight, Math.max(MIN_THUMB_HEIGHT, (scrollEl.clientHeight / scrollEl.scrollHeight) * railHeight));
-    const top = scrollable > 0 ? (scrollEl.scrollTop / scrollable) * (railHeight - height) : 0;
-    // A scroll event that moved the thumb by a fraction of a pixel is no re-render.
-    setThumb((prev) => (
-      Math.abs(prev.top - top) < 0.5 && Math.abs(prev.height - height) < 0.5 ? prev : { top, height }
-    ));
-  }, [scrollContainer, syncActiveNode]);
+    setVisible(scrollEl.scrollHeight - scrollEl.clientHeight > 20);
+    const nextHeight = containerRef.current?.clientHeight ?? 0;
+    setRailHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+  }, [scrollContainer]);
 
   const measureThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const measureNodes = useCallback(() => {
@@ -252,8 +184,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     measureThrottleRef.current = setTimeout(() => {
       measureThrottleRef.current = null;
       const scrollEl = scrollContainer.current;
-      const minimapEl = containerRef.current;
-      if (!scrollEl || !minimapEl) return;
+      if (!scrollEl) return;
 
       const refs = messageRefs.current;
       const containerRect = scrollEl.getBoundingClientRect();
@@ -307,11 +238,8 @@ export const ChatMinimap = memo(function ChatMinimap({
       }
 
       const nextNodes = createTurnNodes(turns);
-      setMinimapHeight(minimapEl.clientHeight);
       allNodesRef.current = nextNodes;
       setAllNodes(nextNodes);
-      setVisible(scrollEl.scrollHeight - scrollEl.clientHeight > 20);
-      syncActiveNode(scrollEl, nextNodes);
 
       const pendingNavigation = pendingNavigationRef.current;
       const pendingNode = pendingNavigation
@@ -330,26 +258,27 @@ export const ChatMinimap = memo(function ChatMinimap({
         }
         if (targetTop === null) return;
         pendingNavigationRef.current = null;
-        lockActiveNode(pendingNode.index);
         const targetOffset = scrollEl.clientHeight * 0.3;
         scrollEl.scrollTo({ top: Math.max(0, targetTop - targetOffset), behavior: "smooth" });
       }
     }, 150);
-  }, [getStreamingMessage, lockActiveNode, messageRefs, scrollContainer, syncActiveNode]);
+  }, [getStreamingMessage, messageRefs, scrollContainer]);
 
   useEffect(() => {
     const el = scrollContainer.current;
     if (!el) return;
-    el.addEventListener("scroll", updateScroll, { passive: true });
-    return () => el.removeEventListener("scroll", updateScroll);
-  }, [scrollContainer, updateScroll]);
+    // The ticks keep their place while the chat scrolls; only whether it
+    // scrolls at all (so the rail shows) can change.
+    el.addEventListener("scroll", syncSize, { passive: true });
+    return () => el.removeEventListener("scroll", syncSize);
+  }, [scrollContainer, syncSize]);
 
   useEffect(() => {
     const el = scrollContainer.current;
     if (!el) return;
     const syncLayout = () => {
       measureNodes();
-      updateScroll();
+      syncSize();
     };
     const ro = new ResizeObserver(syncLayout);
     ro.observe(el);
@@ -362,20 +291,19 @@ export const ChatMinimap = memo(function ChatMinimap({
         measureThrottleRef.current = null;
       }
     };
-  }, [measureNodes, scrollContainer, updateScroll]);
+  }, [measureNodes, scrollContainer, syncSize]);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
       measureNodes();
-      updateScroll();
+      syncSize();
     }, 50);
     return () => clearTimeout(timeout);
-  }, [messages.length, turnAnchors, measureNodes, updateScroll]);
+  }, [messages.length, turnAnchors, measureNodes, syncSize]);
 
   const scrollToNode = useCallback((node: NodeInfo, behavior: ScrollBehavior) => {
     const scrollEl = scrollContainer.current;
     if (!scrollEl) return;
-    lockActiveNode(node.index);
     if (node.targetTurn.scrollTop === null) {
       pendingNavigationRef.current = { nodeIndex: node.index, target: "user" };
       onRevealHistory();
@@ -386,7 +314,7 @@ export const ChatMinimap = memo(function ChatMinimap({
       node.targetTurn.scrollTop - scrollEl.clientHeight * 0.3,
     );
     scrollEl.scrollTo({ top: targetTop, behavior });
-  }, [lockActiveNode, onRevealHistory, scrollContainer]);
+  }, [onRevealHistory, scrollContainer]);
 
   const scrollToAssistant = useCallback((node: NodeInfo, assistantIndex: number) => {
     const scrollEl = scrollContainer.current;
@@ -409,25 +337,23 @@ export const ChatMinimap = memo(function ChatMinimap({
       + scrollEl.scrollTop
       - scrollEl.clientHeight * 0.3
     );
-    lockActiveNode(node.index);
     scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
-  }, [lockActiveNode, onRevealHistory, scrollContainer]);
+  }, [onRevealHistory, scrollContainer]);
 
-  const findNearestNode = useCallback((ratio: number): NodeInfo | null => {
-    const { nodes, gap } = nodeLayoutRef.current;
-    const height = containerRef.current?.clientHeight ?? 0;
-    if (nodes.length === 0 || height <= 0) return null;
-
-    // Beyond the dots the rail still answers, with the first or last turn.
-    const pointerY = Math.max(0, Math.min(height, ratio * height));
-    const firstNodeY = nodes[0].topRatio * height;
-    const rawIndex = gap > 0 ? Math.round((pointerY - firstNodeY) / gap) : 0;
-    return nodes[Math.max(0, Math.min(nodes.length - 1, rawIndex))];
+  /** The tick under a y inside the rail; beyond the ticks, the first or last. */
+  const findNearestNode = useCallback((y: number): NodeInfo | null => {
+    const count = allNodesRef.current.length;
+    if (count === 0) return null;
+    const { top, pitch } = layoutRef.current;
+    const rawIndex = pitch > 0 ? Math.round((y - top - TICK_HEIGHT / 2) / pitch) : 0;
+    return allNodesRef.current[Math.max(0, Math.min(count - 1, rawIndex))];
   }, []);
 
-  const clampCardTop = useCallback((y: number, cardHeight: number) => {
-    const railHeight = containerRef.current?.clientHeight ?? 0;
-    return Math.max(0, Math.min(y - CARD_POINTER_OFFSET, railHeight - cardHeight));
+  const clampCardTop = useCallback((node: NodeInfo, cardHeight: number) => {
+    const { top, pitch } = layoutRef.current;
+    const rail = containerRef.current?.clientHeight ?? 0;
+    const tickTop = top + node.index * pitch;
+    return Math.max(0, Math.min(tickTop - CARD_TICK_OFFSET, rail - cardHeight));
   }, []);
 
   const updatePointer = useCallback((clientY: number) => {
@@ -435,8 +361,9 @@ export const ChatMinimap = memo(function ChatMinimap({
     if (!rect) return;
     const y = clientY - rect.top;
     setPointerY(y);
-    setCardTop(clampCardTop(y, cardHeightRef.current));
-  }, [clampCardTop]);
+    const node = findNearestNode(y);
+    if (node) setCardTop(clampCardTop(node, cardHeightRef.current));
+  }, [clampCardTop, findNearestNode]);
 
   const cancelPreviewHide = useCallback(() => {
     if (!previewHideTimerRef.current) return;
@@ -465,16 +392,13 @@ export const ChatMinimap = memo(function ChatMinimap({
 
     draggingRef.current = true;
     showPreview();
-    updatePointer(event.clientY);
     const rect = event.currentTarget.getBoundingClientRect();
     const jumpToPointer = (clientY: number, behavior: ScrollBehavior) => {
-      const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-      const node = findNearestNode(ratio);
-      if (node) {
-        scrollToNode(node, behavior);
-      }
+      const node = findNearestNode(clientY - rect.top);
+      if (node) scrollToNode(node, behavior);
     };
 
+    updatePointer(event.clientY);
     jumpToPointer(event.clientY, "smooth");
     const onMove = (moveEvent: MouseEvent) => {
       if (!draggingRef.current) return;
@@ -490,32 +414,28 @@ export const ChatMinimap = memo(function ChatMinimap({
     window.addEventListener("mouseup", onUp);
   }, [findNearestNode, scrollToNode, showPreview, updatePointer, visible]);
 
-  const nearestNode = pointerY === null || minimapHeight <= 0
-    ? null
-    : findNearestNode(pointerY / minimapHeight);
+  const nearestNode = hovered && pointerY !== null ? findNearestNode(pointerY) : null;
+  const nearestIndex = nearestNode?.index ?? null;
 
-  // The rail mounts with `visible`, so the scroll reading that showed it had no
-  // rail to size the thumb against: read again once it is in the DOM.
+  // The rail mounts with `visible`, so the reading that showed it had no rail
+  // to measure: read again once it is in the DOM.
   useLayoutEffect(() => {
-    if (visible) updateScroll();
-  }, [visible, updateScroll]);
+    if (visible) syncSize();
+  }, [visible, syncSize]);
 
-  // The card follows the pointer, but stays inside the rail: re-clamp when its
+  // The card hangs on its tick but stays inside the rail: re-clamp when its
   // content (so its height) changes, whether another turn came under the
   // pointer or the same turn's reply grew since the last measure.
   useLayoutEffect(() => {
     if (!hovered || !nearestNode) return;
     const cardHeight = cardRef.current?.offsetHeight ?? 0;
     cardHeightRef.current = cardHeight;
-    if (pointerY !== null) setCardTop(clampCardTop(pointerY, cardHeight));
-  }, [hovered, nearestNode, pointerY, clampCardTop]);
+    setCardTop(clampCardTop(nearestNode, cardHeight));
+  }, [hovered, nearestNode, clampCardTop, railHeight]);
 
   if (!visible) return null;
 
-  const lastNodeTop = positionedNodes.length > 0
-    ? positionedNodes[positionedNodes.length - 1].topRatio * minimapHeight
-    : MINIMAP_PADDING;
-  const railHeight = Math.max(1, lastNodeTop - MINIMAP_PADDING);
+  const { top: stripTop, pitch } = layout;
 
   return (
     <div
@@ -526,42 +446,43 @@ export const ChatMinimap = memo(function ChatMinimap({
       onMouseLeave={schedulePreviewHide}
       onMouseMove={(event) => updatePointer(event.clientY)}
     >
-      {turnsBefore > 0 && <div data-minimap-earlier="" className={styles.earlier} />}
-      <div className={styles.line} style={{ top: MINIMAP_PADDING, height: railHeight }} />
-      <div className={styles.thumb} style={{ top: thumb.top, height: thumb.height }} />
+      {turnsBefore > 0 && allNodes.length > 0 && (
+        <div data-minimap-earlier="" className={styles.earlier} style={{ top: stripTop - 13 }} />
+      )}
 
-      {positionedNodes.map((node) => {
-        const isNearest = hovered && nearestNode?.index === node.index;
-        const isActive = activeIndex === node.index;
-
+      {allNodes.map((node) => {
+        const distance = nearestIndex === null ? Infinity : Math.abs(node.index - nearestIndex);
+        const tickClass = distance === 0
+          ? styles.tickActive
+          : distance === 1
+            ? styles.tickNear
+            : distance === 2
+              ? styles.tickNext
+              : "";
         return (
           <div
             key={node.index}
             data-minimap-node-index={node.index}
-            data-minimap-node-active={isActive ? "" : undefined}
-            className={styles.node}
-            style={{
-              top: `${node.topRatio * 100}%`,
-              height: Math.max(1, nodeGap),
-            }}
+            className={styles.cell}
+            style={{ top: stripTop + node.index * pitch - (pitch - TICK_HEIGHT) / 2, height: pitch }}
           >
             <span
-              className={[
-                styles.dot,
-                isActive ? styles.dotActive : "",
-                isNearest ? styles.dotNearest : "",
-              ].filter(Boolean).join(" ")}
+              className={tickClass ? `${styles.tick} ${tickClass}` : styles.tick}
+              style={{ width: tickWidth(distance) }}
             />
           </div>
         );
       })}
 
-      {hovered && nearestNode && (
+      {nearestNode && (
         <div
           ref={cardRef}
           className={styles.card}
           data-minimap-preview-box=""
           style={{ top: cardTop }}
+          title={nearestNode.targetTurn.toolCount > 0
+            ? t("chatMinimap.toolCalls", { count: nearestNode.targetTurn.toolCount })
+            : undefined}
           onMouseEnter={showPreview}
           onMouseDown={(event) => event.stopPropagation()}
           onMouseMove={(event) => event.stopPropagation()}
@@ -579,11 +500,11 @@ export const ChatMinimap = memo(function ChatMinimap({
           )}
           <button
             type="button"
-            className={styles.user}
+            className={styles.title}
             data-minimap-preview-user={nearestNode.index}
             onClick={() => scrollToNode(nearestNode, "smooth")}
           >
-            <span className={styles.userText}>
+            <span className={styles.titleText}>
               {isHiddenCustomMessage(nearestNode.targetTurn.userMessage)
                 ? t("chatMinimap.extensionTurn", { type: (nearestNode.targetTurn.userMessage as CustomMessage).customType })
                 : getUserPreview(nearestNode.targetTurn.userMessage)}
@@ -596,24 +517,19 @@ export const ChatMinimap = memo(function ChatMinimap({
             return answer ? (
               <button
                 type="button"
-                className={styles.assistant}
+                className={styles.body}
                 data-minimap-preview-assistant={`${nearestNode.index}-${lastIndex}`}
                 title={t("chatMinimap.locateAssistant")}
                 onClick={() => scrollToAssistant(nearestNode, lastIndex)}
               >
-                <span className={styles.assistantText}>{answer.text}</span>
+                <span className={styles.bodyText}>{answer.text}</span>
               </button>
             ) : (
-              <div className={styles.empty} data-minimap-preview-empty="">
-                {t("chatMinimap.noAssistantText")}
+              <div className={styles.body} data-minimap-preview-empty="">
+                <span className={styles.bodyText}>{t("chatMinimap.noAssistantText")}</span>
               </div>
             );
           })()}
-          {nearestNode.targetTurn.toolCount > 0 && (
-            <div className={styles.tools}>
-              {t("chatMinimap.toolCalls", { count: nearestNode.targetTurn.toolCount })}
-            </div>
-          )}
         </div>
       )}
     </div>

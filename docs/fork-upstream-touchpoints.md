@@ -51,7 +51,7 @@ Chat minimap restyle (ZCode-style rail, 2026-12-04) — a rework of an upstream 
 
 | File | Anchor | What | Lines | Status |
 |---|---|---|---|---|
-| `components/ChatMinimap.tsx` + `ChatMinimap.module.css` | the whole render (from `if (!visible) return null;`), the imports | a hairline rail on the chat's left edge: a dot per turn, a viewport thumb, one hover card (`previewText`); the list panel, heading jumps, serial numbers and the hover lock are gone | ~+600/−700 | done (2026-12-04) |
+| `components/ChatMinimap.tsx` + `ChatMinimap.module.css` | the whole render (from `if (!visible) return null;`), the imports | a ruler rail on the chat's left edge, measured off ZCode (2026-12-07; the 12-04 form was a hairline, dots and a thumb): a 2px tick per turn 10px apart, centred, lengthening around the pointer; one hover card (`previewText`); the list panel, heading jumps, serial numbers and the hover lock are gone | ~+600/−700 | done (2026-12-04, ruler 2026-12-07) |
 | `components/ChatWindow.tsx` | `<ChatMinimap/>` moved before the scroll container; the `#788` comment | the rail sits on the left, the scrollbar keeps the right | 12 moved | done (2026-12-04) |
 | `lib/minimap-preview-lock.ts` (+ `.test.mjs`) | deleted | the lock's storage went with it; `lib/agent-strip-lock.test.mjs` lost its "separate choices" case | −2 files | done (2026-12-04) |
 | `lib/i18n/messages/{en,zh-CN,zh-TW,ko}.ts` | `chatMinimap.*` (in the fork block at the top of each pack) | `noAssistantText` added; `lockPreview`/`unlockPreview` removed | 4 × (+1/−2) | done (2026-12-04; ko 2026-12-06) |
