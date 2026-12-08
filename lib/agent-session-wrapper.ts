@@ -464,6 +464,7 @@ export class AgentSessionWrapper {
         const toolName = (this.activeToolEvents.get(toolCallId)?.start as { toolName?: unknown } | undefined)?.toolName;
         return typeof toolName === "string" ? toolName : undefined;
       },
+      runningToolEvents: () => this.activeToolEvents.values(), // fork: plan-question-card
       commandScope: () => {
         const scope = commandPromptScope.getStore();
         return scope?.wrapper === this ? scope : undefined;

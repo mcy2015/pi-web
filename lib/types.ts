@@ -150,6 +150,7 @@ export type ExtensionUiRequest =
       options: string[];
       timeout?: number;
       expiresAt?: number;
+      planQuestion?: { header: string; prompt: string; options: { label: string; description?: string }[]; otherIndex?: number }; // fork: plan-question-card
     }
   | {
       type: "extension_ui_request";
@@ -177,6 +178,7 @@ export type ExtensionUiRequest =
       prefill?: string;
       timeout?: number;
       expiresAt?: number;
+      planQuestion?: { header: string; prompt: string }; // fork: plan-question-card
     }
   | {
       type: "extension_ui_request";
