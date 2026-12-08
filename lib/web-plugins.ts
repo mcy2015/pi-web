@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
-import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 
 // Web plugins (ADR 0008): a pi extension registers a browser card for one of its tools
 // with a message on pi's event bus, and hands a `ctx.ui.custom` request to that card with
@@ -131,12 +131,13 @@ function isSyntheticPath(path: string): boolean {
  * The folder a tool's card may read from. A package's extension has the package root as
  * its `baseDir` (pi's package manager sets both together). Any other extension is its own
  * folder when pi names a directory (an extension path given as a folder), else its file's
- * directory, never the shared extensions folder pi lists it from. Built-in and inline
- * extensions have no folder.
+ * directory, never the shared extensions folder pi lists it from. Built-in extensions'
+ * cards live in public/web-cards/<name>/ (ADR 0008 amended); inline ones have no folder.
  */
 export function webCardRoot(sourceInfo: unknown, isDirectory: (path: string) => boolean = isDirectoryPath): string | null {
   if (!sourceInfo || typeof sourceInfo !== "object") return null;
   const { path, origin, baseDir } = sourceInfo as SourceInfoLike;
+  if (typeof path === "string" && path.startsWith("builtin:")) return join(process.cwd(), "public", "web-cards", path.slice("builtin:".length)); // fork: plan-question
   if (typeof path !== "string" || path.length === 0 || isSyntheticPath(path) || !isAbsolute(path)) return null;
   if (origin === "package" && typeof baseDir === "string" && isAbsolute(baseDir) && (baseDir === path || isWithin(baseDir, path))) {
     return baseDir;
