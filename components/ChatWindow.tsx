@@ -21,6 +21,7 @@ import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeLinks, splitNoticeText } from "@/lib/notice-text";
 import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/extension-dialog-fit";
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
+import { blocksHaveSubstantiveText } from "@/lib/process-fold-substance"; // fork: process-fold-substance
 import {
   collapsesProcessDetails,
   countToolCallBlocks,
@@ -1318,6 +1319,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 let processToolCount = 0;
                 let processRefIdx: number | undefined;
                 let revealProcess = false;
+                let processHasSubstance = false; // fork: process-fold-substance
 
                 for (let processIdx = userIdx + 1; processIdx <= finalAssistantIdx; processIdx++) {
                   const processMessage = messages[processIdx];
@@ -1334,6 +1336,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                   // The final message's notices go under its answer when it has one.
                   const withNotices = processIdx !== finalAssistantIdx || !finalAnswerMessage;
                   const blocks = getDisplayableAssistantBlocks(message);
+                  processHasSubstance ||= blocksHaveSubstantiveText(blocks); // fork: process-fold-substance
                   if (blocks.length === 0) {
                     const notices = withNotices ? getTranscriptNotices(processMessage) : [];
                     if (notices.length > 0) processViews.push(<TranscriptNoticeLines key={`process-notices-${messageKeys[processIdx]}`} notices={notices} />);
@@ -1355,7 +1358,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 // Only notice lines, from steps that show nothing else: no fold for them.
                 if (processMessageCount === 0) rendered.push(...processViews);
                 else if (processViews.length > 0) {
-                  const answered = collapsesProcessDetails(finalAnswerMessage);
+                  const answered = collapsesProcessDetails(finalAnswerMessage) && !processHasSubstance; // fork: process-fold-substance
                   // The steps inside the fold: the final message's own notices and usage go under its answer.
                   const foldedMessages = messages.slice(userIdx + 1, finalAnswerMessage ? finalAssistantIdx : finalAssistantIdx + 1);
                   rendered.push(
