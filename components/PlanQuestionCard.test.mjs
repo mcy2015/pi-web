@@ -16,6 +16,8 @@ const {
 } = await jiti.import("./PlanQuestionCard.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { isPlanQuestionRequest: protocolGuard, parsePlanQuestionSelect } = await jiti.import("@/lib/harness/plan-question.ts");
+const { translateMessage } = await jiti.import("@/lib/i18n/format.ts");
+const { getLocalePlugin, getSupportedLocales } = await jiti.import("@/lib/i18n/registry.ts");
 
 // The strings pi-tui-kit's runRpcQuestionnaire hands ctx.ui.select: the title is
 // `${header}: ${prompt}`, each option `${n}. ${label} — ${description}`, and the last
@@ -80,7 +82,7 @@ test("② 预设按钮不带 \"N. \" 序号前缀，label 与 description 分属
   }
 });
 
-test("③ Other 按钮显示本地化的「Other…」，data-plan-option 指向 otherIndex", () => {
+test("③ Other 按钮显示翻译后的词（SSR 的默认 locale 是 en）、不显示 kit 的原行，data-plan-option 指向 otherIndex", () => {
   const request = selectRequest();
   const html = renderBody(request);
   const other = buttons(html).at(-1);
@@ -148,4 +150,33 @@ test("⑨ 转发的 isPlanQuestionRequest 就是协议模块的守卫", () => {
   assert.equal(isPlanQuestionRequest(selectRequest()), true);
   assert.equal(isPlanQuestionRequest(editorRequest("")), true);
   assert.equal(isPlanQuestionRequest({ type: "extension_ui_request", id: "x", method: "select", title: "Choose", options: ["A", "B"] }), false);
+});
+
+test("⑩ 四个 key 在 zh-CN / zh-TW 里有真译文，ko 回落英文", () => {
+  // I18nProvider reads the locale in an effect, so SSR is always en: ask the messages directly.
+  const byLocale = Object.fromEntries(getSupportedLocales().map((id) => [id, getLocalePlugin(id).messages]));
+  assert.equal(translateMessage("zh-CN", "harness.planQuestion.other", byLocale), "其他…");
+  assert.equal(translateMessage("zh-TW", "harness.planQuestion.send", byLocale), "發送");
+  assert.equal(translateMessage("ko", "harness.planQuestion.other", byLocale), "Other…");
+  assert.match(translateMessage("zh-CN", "harness.planQuestion.lengthHint", byLocale, { count: 3601 }), /^已输入 3601 字/);
+});
+
+test("⑪ 一份手写的 planQuestion（不经解析器）也能渲染：卡片测试至少一条独立于 T1", () => {
+  const options = ["1. A — da", "2. B — db", "3. Other (free-form)"];
+  const request = {
+    type: "extension_ui_request",
+    id: "hand",
+    method: "select",
+    title: "H: P",
+    options,
+    planQuestion: { header: "H", prompt: "P", options: [{ label: "A", description: "da" }, { label: "B" }], otherIndex: 2 },
+  };
+  const html = renderBody(request);
+  assert.equal(buttons(html).length, 3);
+  assert.match(buttons(html)[0], /<div[^>]*>A<\/div><div[^>]*>da<\/div>/);
+  // No description on B: one div only.
+  assert.equal((buttons(html)[1].match(/<div/g) ?? []).length, 1);
+  assert.match(buttons(html)[2], /data-plan-option="2"/);
+  assert.equal(planQuestionOptionValue(request, 2), "3. Other (free-form)");
+  assert.equal(isPlanQuestionRequest(request), true);
 });

@@ -85,9 +85,12 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * options numbered `1. `, `2. `, … from the first, each split at its first
  * " — " into a label that trims to something and a description. A last row
  * matching the Other row is left out of `options` and named by
- * `otherIndex`.
+ * `otherIndex`. A title or a row that is not a string reads as not the kit's:
+ * the server calls this for every select while `plan_mode_question` runs, and
+ * another extension's call is not typed here.
  */
 export function parsePlanQuestionSelect(title: string, options: readonly string[]): PlanQuestionSelect | undefined {
+  if (typeof title !== "string" || !Array.isArray(options)) return undefined;
   const separator = title.indexOf(": ");
   if (separator < 0) return undefined;
   const header = title.slice(0, separator);
@@ -98,7 +101,7 @@ export function parsePlanQuestionSelect(title: string, options: readonly string[
   for (let i = 0; i < options.length; i += 1) {
     const row = options[i];
     const prefix = `${i + 1}. `;
-    if (!row.startsWith(prefix)) return undefined;
+    if (typeof row !== "string" || !row.startsWith(prefix)) return undefined;
     if (i === options.length - 1 && OTHER_ROW.test(row)) {
       return { header, prompt, options: parsed, otherIndex: i };
     }
@@ -155,8 +158,11 @@ export function createPlanQuestionTracker(): PlanQuestionTracker {
 /**
  * Whether an `extension_ui_request` carries a well-shaped `planQuestion` for
  * its method: the client's guard before it draws the card instead of the
- * generic select or editor. Reads the field through a cast so the module
- * compiles before `lib/types.ts` lists it.
+ * generic select or editor. Reads the field through a cast that narrows the
+ * union's other variants away: confirm, input and custom carry no such field,
+ * and the tagged select and editor carry the same shape as the named types.
+ * The lengths are cross-checked against the request's own `options` so that a
+ * mismatched tag can never make the card answer with `undefined`.
  */
 export function isPlanQuestionRequest(request: ExtensionUiRequest): request is PlanQuestionRequest {
   const planQuestion = (request as { planQuestion?: unknown }).planQuestion;
@@ -169,5 +175,12 @@ export function isPlanQuestionRequest(request: ExtensionUiRequest): request is P
     if (!isObject(option) || typeof option.label !== "string") return false;
     if (option.description !== undefined && typeof option.description !== "string") return false;
   }
-  return planQuestion.otherIndex === undefined || typeof planQuestion.otherIndex === "number";
+  // Every button answers with request.options[index]: the presets take the parsed
+  // options' own indexes, the Other button takes otherIndex, so both must exist.
+  if (planQuestion.options.length > request.options.length) return false;
+  const otherIndex = planQuestion.otherIndex;
+  if (otherIndex !== undefined) {
+    if (typeof otherIndex !== "number" || !Number.isInteger(otherIndex) || otherIndex < 0 || otherIndex >= request.options.length) return false;
+  }
+  return true;
 }

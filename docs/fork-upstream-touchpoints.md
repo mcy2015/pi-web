@@ -34,7 +34,7 @@ Phase 2 (editable files and diff review, `pi-web-phase2-edit-review-plan.zh-CN.m
 | `lib/i18n/messages/{en,zh-CN,zh-TW,ko}.ts` | the top of each message object (`export const enMessages = {` in en.ts since v0.21.0; `messages: {` in the others) | the fork's keys ahead of upstream's: the `harness.*` ones are written by `scripts/merge-harness-i18n.mjs` from `lib/harness/i18n-*.json` (never edited by hand; a fragment without a `ko` string gives ko.ts the English text); the other 265 are the fork features' own, kept by hand | 359 keys per package | done (T3, T5, T8c; ko added 2026-12-06) |
 | `AGENTS.md` | Fork scope section under the title; harness.md in Topic Notes | fork positioning, links | — | done (T0, 2026-12-01) |
 
-Phase 2b (the Plan question card, `pi-web-phase2-plan-question-card.plan.zh-CN.md` in the workspace root; `@narumitw/pi-plan-mode`'s `plan_mode_question` shown as one card in the extension dialog shell):
+Phase 2b (the Plan question card, `docs/plans/pi-web-phase2-plan-question-card.plan.zh-CN.md`; `@narumitw/pi-plan-mode`'s `plan_mode_question` shown as one card in the extension dialog shell):
 
 | File | Anchor | What | Lines | Status |
 |---|---|---|---|---|
