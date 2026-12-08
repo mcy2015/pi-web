@@ -1,6 +1,7 @@
 # pi-web fork — Phase 2 计划：`plan_mode_question` 专用选项卡片
 
 > 仓库：`/Volumes/Data Vault/PiSpace/projects/pi-web`，分支 `personal/main` @ `8a5ec880`（v0.20.1 已发布）。约定沿用 IDE 计划与 Phase 2a 计划（`pi-web-phase2-edit-review.plan.zh-CN.md` §3 隔离纪律）：新逻辑只进 fork-local 文件；上游文件（`lib/rpc-manager.ts`、`lib/types.ts`、`components/ChatWindow.tsx`）只留 **≤ 10 行触点**，每处尾注 `// fork: plan-question-card`，登记到 `docs/fork-upstream-touchpoints.md`。**不改** `@narumitw/pi-plan-mode` / `@narumitw/pi-tui-kit`、不改 pi 扩展 API（`ctx.ui.*` 签名）、不动 TUI 路径、不改 `package.json` version。
+> **⚠️ 本方案（v1–v3）已失效（2026-12-08）**：T5 手测证明上游 v0.21.0 把扩展绑定改成 `ctx.mode === "tui"`（`lib/agent-session-wrapper.ts:311`），pi-tui-kit 走 `ctx.ui.custom`，问卷根本不经过 select / editor，打标不触发。接替方案：`pi-web-phase2c-plan-question-builtin.plan.zh-CN.md`（内置扩展接管 `plan_mode_question`，ADR 0008 web card）。本文件保留作历史；§2.1 的 pi-plan-mode / pi-tui-kit 协议核实仍然有效。
 > 状态：**v3（2026-12-08）**——v2 之后合并了上游 v0.21.0（`5ba8c0af`，pi 升到 1.8.0），上游把 `AgentSessionWrapper` 拆出 `rpc-manager.ts`、扩展 UI 拆进 `lib/extension-ui-host.ts`（`#1906` / `#1908`），客户端 extension UI state 拆进 `hooks/useExtensionUi.ts`（`#1923`），i18n key 强类型化（`#1902`）。**本版把 §2 / §3.6 / §3.7 的全部锚点在 HEAD `b690f5e0` 上重定位**，并记录两个改变方案结论的新事实（§2.2 Wrapper/Host 分离 → 触点跨两个文件；§2.4 未合并的 i18n key 直接 tsc 失败 → 合并提前到 T3）。reviewer 评审 v1 的意见已在 v2 并入（§8）。`node_modules/.bin/tsc --noEmit` 在 HEAD `b690f5e0` 上 exit 0。
 > 对标：ZCode / Claude Code `AskUserQuestion`——短 header 标签 + 问题正文 + 2–4 个选项按钮 + Other 自由输入。
 
