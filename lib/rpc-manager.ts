@@ -28,6 +28,7 @@ import {
   preferPiWebSubagentExtension,
 } from "./subagent-extension";
 import { preferPiWebTodoExtension } from "./todo-extension";
+import { preferPiWebPlanQuestionExtension } from "./harness/plan-question-prefer"; // fork: plan-question
 import {
   listSubagentProfiles,
   hasSubagentResourceSnapshot,
@@ -933,13 +934,13 @@ export async function startRpcSession(
                 isBuiltInSubagentsEnabled,
               ),
             ],
-            extensionsOverride: (base) => preferPiWebTodoExtension(
+            extensionsOverride: (base) => preferPiWebPlanQuestionExtension(preferPiWebTodoExtension( // fork: plan-question
               preferUserPowerShellExtension(
                 preferUserBashExtension(preferPiWebSubagentExtension(
                   options.ephemeral === true ? withoutMemoryRecordingExtensions(base) : base,
                 )),
               ),
-            ),
+            )),
           }),
       },
       ...(trustReloadOptions ? { resourceLoaderReloadOptions: trustReloadOptions } : {}),
