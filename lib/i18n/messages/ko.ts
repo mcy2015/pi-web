@@ -5,10 +5,6 @@ export const koLocale: LocalePlugin = {
   id: "ko",
   label: "한국어",
   messages: {
-    "harness.planQuestion.customAnswer": "Your answer",
-    "harness.planQuestion.lengthHint": "{count} characters — the tool may refuse very long answers",
-    "harness.planQuestion.other": "Other…",
-    "harness.planQuestion.send": "Send",
     // fork: the fork's own features (the same keys and order as en.ts ahead of upstream's)
     "harness.files.confirmClose": "이 파일을 닫을까요? 저장하지 않은 변경 사항은 사라집니다.",
     "harness.files.confirmDone": "편집 모드를 종료할까요? 저장하지 않은 변경 사항은 사라집니다.",

@@ -5,10 +5,6 @@ export const zhCNLocale: LocalePlugin = {
   id: "zh-CN",
   label: "简体中文",
   messages: {
-    "harness.planQuestion.customAnswer": "你的回答",
-    "harness.planQuestion.lengthHint": "已输入 {count} 字，过长可能被拒绝",
-    "harness.planQuestion.other": "其他…",
-    "harness.planQuestion.send": "发送",
     "harness.files.confirmClose": "关闭此文件？未保存的修改将丢失。",
     "harness.files.confirmDone": "退出编辑模式？未保存的修改将丢失。",
     "harness.files.done": "完成",

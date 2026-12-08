@@ -154,13 +154,12 @@ lib/
   todo-state.ts             client-safe: newest todo snapshot derived from tool results (built-in envelope + legacy rpiv list)
   bash-written-files.ts     conservative shell parsing: the files a command writes (redirects, tee, touch, mv/cp, sed -i, truncate, dd of=)
   subagent-written-files.ts a settled subagent's written files, fetched from its own transcript and cached per session id
-  harness/                   the fork's harness layer (docs/agents/harness.md): execution-mode-state / execution-mode-service (the `pi-web:execution-mode` entry and mode switches), execution-mode-policy / execution-mode-extension (the `tool_call` approval gate), plan-state (plan-mode status read from the session), harness-settings-file (`~/.pi/agent/pi-web-harness.json`), workspace-roots + workspace-index (extra roots that join the file allow-list and the `@` index), plan-files-extension (the built-in that writes approved plans to <cwd>/.pi/plans/), file-write (the `POST /api/files ?type=save` save: lstat-only, 409 on a version mismatch; `write` is upstream's in-place edit since v0.21.0), file-write-client + file-editor-state (the editor's client and pure state machine), git-review (the review actions and their authorization chain), plan-question (the `plan_mode_question` tag: parse / tracker / guard), i18n-*.json
+  harness/                   the fork's harness layer (docs/agents/harness.md): execution-mode-state / execution-mode-service (the `pi-web:execution-mode` entry and mode switches), execution-mode-policy / execution-mode-extension (the `tool_call` approval gate), plan-state (plan-mode status read from the session), harness-settings-file (`~/.pi/agent/pi-web-harness.json`), workspace-roots + workspace-index (extra roots that join the file allow-list and the `@` index), plan-files-extension (the built-in that writes approved plans to <cwd>/.pi/plans/), file-write (the `POST /api/files ?type=save` save: lstat-only, 409 on a version mismatch; `write` is upstream's in-place edit since v0.21.0), file-write-client + file-editor-state (the editor's client and pure state machine), git-review (the review actions and their authorization chain), plan-question-extension / -questionnaire / -prefer (the built-in that takes over plan_mode_question in web sessions: same schema and details as pi-plan-mode, an ADR 0008 card in public/web-cards/plan-question/, a pi-tui fallback), i18n-*.json
   review-patch.ts            git diff raw text split into header and hunks; one hunk rebuilt for `git apply -R` (docs/agents/harness.md)
   review-status.ts           client-safe: which review groups a git status entry belongs to, whether hunk actions apply (UI copy merged into the locale packages by scripts/merge-harness-i18n.mjs)
 components/
   ExecutionModeSelector.tsx    the composer's mode chip and menu (desktop dropdown, phone bottom sheet)
   PlanPanel.tsx                 the plan-mode bar above the composer: status, actions, the plan, the plan file link (hooks/usePlanState.ts, lib/plan-panel-prefs.ts)
-  PlanQuestionCard.tsx          the plan_mode_question card inside `ExtensionDialog` (title + body, the shell's select/editor/Submit hidden): `isPlanQuestionRequest`, `PlanQuestionTitle`, `PlanQuestionBody` (lib/harness/plan-question.ts)
   WorkspaceExplorer.tsx         the /files page's tree: one FileExplorer per workspace root
   WorkspaceRootsSettings.tsx    Settings › General › Workspace folders
 hooks/
@@ -177,6 +176,8 @@ components/
 hooks/
   useSubagentWrittenFiles.ts per subagent session id, the child's written files (cached; arrives a moment after the turn ends)
   useGitFileStats.ts       per-file +n −m working-tree counts for written-file chips: one /api/git/status fetch per cwd per 10 s
+public/
+  web-cards/plan-question/card.ts   the plan-question built-in's ADR 0008 web card (lib/harness/plan-question-extension.ts opens the ctx.ui.custom request it claims): one self-contained module — no imports, erasable TypeScript, old Safari 16.2 syntax — served from public/ for `builtin:plan-question`; its wording follows navigator.language
 ```
 
 ---

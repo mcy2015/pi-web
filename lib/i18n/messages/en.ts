@@ -5,10 +5,6 @@ import type { LocalePlugin } from "../types";
  * missing here fails `tsc`, and every other locale must have exactly these keys.
  */
 export const enMessages = {
-  "harness.planQuestion.customAnswer": "Your answer",
-  "harness.planQuestion.lengthHint": "{count} characters — the tool may refuse very long answers",
-  "harness.planQuestion.other": "Other…",
-  "harness.planQuestion.send": "Send",
   // ---- fork: the messages of the fork's own features (kept ahead of upstream's) ----
   "harness.files.confirmClose": "Close this file? Unsaved changes will be lost.",
   "harness.files.confirmDone": "Leave edit mode? Unsaved changes will be lost.",

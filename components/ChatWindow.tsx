@@ -20,7 +20,6 @@ import type { FileLinkTarget } from "@/lib/file-links";
 import { normalizeCustomPanelLines, stripAnsi } from "@/lib/ansi";
 import { splitNoticeLinks, splitNoticeText } from "@/lib/notice-text";
 import { EXTENSION_DIALOG_BASE_WIDTH, fitExtensionDialogWidth } from "@/lib/extension-dialog-fit";
-import { PlanQuestionBody, PlanQuestionTitle, isPlanQuestionRequest } from "./PlanQuestionCard"; // fork: plan-question-card
 import { applyTerminalModifiers, terminalExtraKeySequence, type TerminalExtraKey } from "@/lib/terminal-extra-keys";
 import { blocksHaveSubstantiveText } from "@/lib/process-fold-substance"; // fork: process-fold-substance
 import {
@@ -1949,7 +1948,7 @@ function ExtensionDialog({
           <div style={{ flex: 1, minWidth: 0 }}>
             {/* Pi's TUI shows the title verbatim, newlines included; select/input have no
                 separate message field, so extensions put multi-line text here. */}
-            {isPlanQuestionRequest(request) ? <PlanQuestionTitle request={request} /> /* fork: plan-question-card */ : <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{stripAnsi(request.title)}</div>}
+            <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{stripAnsi(request.title)}</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               <span>{t("chat.extensionRequest")}</span>
               <ExtensionWaitingCount count={waitingCount} />
@@ -2008,11 +2007,10 @@ function ExtensionDialog({
             flex: "1 1 auto", minHeight: 0, overflowY: "auto",
           }}
         >
-          {isPlanQuestionRequest(request) && <PlanQuestionBody key={request.id} request={request} onRespond={onRespond} /> /* fork: plan-question-card */}
           {request.method === "confirm" && (
             <MarkdownBody>{stripAnsi(request.message)}</MarkdownBody>
           )}
-          {request.method === "select" && !isPlanQuestionRequest(request) && ( // fork: plan-question-card
+          {request.method === "select" && (
             <div
               onKeyDown={(event) => {
                 if (!["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"].includes(event.key)) return;
@@ -2087,7 +2085,7 @@ function ExtensionDialog({
               }}
             />
           )}
-          {request.method === "editor" && !isPlanQuestionRequest(request) && ( // fork: plan-question-card
+          {request.method === "editor" && (
             <textarea
               autoFocus
               value={value}
@@ -2142,7 +2140,7 @@ function ExtensionDialog({
             >
                {t("chat.confirm")}
             </button>
-          ) : request.method !== "select" && !isPlanQuestionRequest(request) ? ( // fork: plan-question-card
+          ) : request.method !== "select" ? (
             <button
               onClick={submitValue}
               style={{

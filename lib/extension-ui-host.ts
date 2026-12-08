@@ -25,7 +25,6 @@ import {
 } from "./web-plugins";
 import { WEB_CARD_MAX_MESSAGE_CHARS } from "./web-card-shell";
 import { type McpCommandCandidate } from "./mcp-command";
-import { createPlanQuestionTracker, type ActiveToolEventsLike } from "./harness/plan-question"; // fork: plan-question-card
 
 type PendingUiResponse = {
   resolve: (response: ExtensionUiResponse) => void;
@@ -105,7 +104,6 @@ export interface ExtensionUiHostOptions {
   getAllTools(): ToolInfo[];
   /** The tool a running call belongs to, for a tool card's claim. */
   toolNameOfCall(toolCallId: string): string | undefined;
-  runningToolEvents(): Iterable<ActiveToolEventsLike>; // fork: plan-question-card
   /** The extension command running in this session right now (`commandPromptScope`), if any. */
   commandScope(): { command: McpCommandCandidate; release: () => void } | undefined;
   webPlugins?: WebPluginHost;
@@ -122,7 +120,6 @@ export class ExtensionUiHost {
   /** Custom requests a web card answers (ADR 0008), by request id. */
   private claimedCustomUis = new Map<string, CustomUiClaim>();
   private extensionUiAbortController = new AbortController();
-  private planQuestionTracker = createPlanQuestionTracker(); // fork: plan-question-card
   readonly extensionStatuses = new Map<string, string>();
   private extensionWidgets = new Map<string, ExtensionWidgetItem>();
   private activeExtensionWidgets = new Map<string, ActiveExtensionWidget>();
@@ -699,7 +696,7 @@ export class ExtensionUiHost {
   createExtensionUiContext(): ExtensionUiContextLike {
     return {
       select: (title, options, opts) => this.requestExtensionUi(
-        { method: "select", title, options, ...this.planQuestionTracker.tagSelect(title, options, this.options.runningToolEvents()) }, // fork: plan-question-card
+        { method: "select", title, options },
         undefined,
         (response) => "value" in response ? response.value : undefined,
         opts?.timeout,
@@ -720,7 +717,7 @@ export class ExtensionUiHost {
         opts?.signal,
       ),
       editor: (title, prefill, opts) => this.requestExtensionUi(
-        { method: "editor", title, ...(prefill !== undefined ? { prefill } : {}), ...this.planQuestionTracker.tagEditor(title, this.options.runningToolEvents()) }, // fork: plan-question-card
+        { method: "editor", title, ...(prefill !== undefined ? { prefill } : {}) },
         undefined,
         (response) => "value" in response ? response.value : undefined,
         opts?.timeout,
