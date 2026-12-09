@@ -177,7 +177,7 @@ hooks/
   useSubagentWrittenFiles.ts per subagent session id, the child's written files (cached; arrives a moment after the turn ends)
   useGitFileStats.ts       per-file +n −m working-tree counts for written-file chips: one /api/git/status fetch per cwd per 10 s
 public/
-  web-cards/plan-question/card.ts   the plan-question inline extension's ADR 0008 web card for both ask_user and plan_mode_question (lib/harness/plan-question-extension.ts opens the ctx.ui.custom request it claims), in ZCode's elicitation layout — pill, pager, borderless rows, the own answer as the last row, Dismiss / Continue / Submit: one self-contained module — no imports, erasable TypeScript, old Safari 16.2 syntax — served from public/ for `builtin:plan-question`; its wording follows navigator.language
+  web-cards/plan-question/card.ts   the plan-question inline extension's ADR 0008 web card for both ask_user and plan_mode_question (lib/harness/plan-question-extension.ts opens the ctx.ui.custom request it claims), in ZCode's elicitation layout — pill, pager, borderless rows, the own answer as the last row, Dismiss / Continue / Submit: one self-contained module — no imports, erasable TypeScript, old Safari 16.2 syntax — served from public/ for `<inline:plan-question>`; its wording follows navigator.language
 ```
 
 ---

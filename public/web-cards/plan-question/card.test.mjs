@@ -546,8 +546,8 @@ test("done: a read-only summary in either tool's answer shape, a dismissal, an e
 
   // plan_mode_question settles with pi-plan-mode's answerFor instead.
   handle.update({ ...settled, tool: tool("done", { cancelled: false, questions: QUESTIONS, answers: [
-    { questionId: "q1", answer: "On disk", wasCustom: false, optionIndex: 2 },
-    { questionId: "q2", answer: "Up to the disk", wasCustom: true },
+    { id: "q1", answer: "On disk", wasCustom: false, optionIndex: 2 },
+    { id: "q2", answer: "Up to the disk", wasCustom: true },
   ] }) });
   assert.equal(el.querySelector(".summary summary").textContent, "✓Storage: On disk · Limits: Up to the disk");
 

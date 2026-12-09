@@ -1,5 +1,5 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import { PRESET_READ_ONLY } from "../tool-presets";
+import { ASK_USER_TOOL_NAME, PRESET_READ_ONLY } from "../tool-presets";
 import type { SessionEntry } from "../types";
 
 /**
@@ -65,7 +65,8 @@ export function appendSessionExecutionMode(sm: SessionManager, mode: ExecutionMo
 export function executionModeToolNames(mode: ExecutionMode): string[] | undefined {
   switch (mode) {
     case "ask":
-      return [...PRESET_READ_ONLY, "ask_user"];
+      // The fork's own question tool rides along: the `ask` mode is for asking, in both directions.
+      return [...PRESET_READ_ONLY, ASK_USER_TOOL_NAME];
     case "plan":
       return [...PRESET_READ_ONLY, "bash"];
     default:

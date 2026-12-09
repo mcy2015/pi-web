@@ -25,6 +25,14 @@ export const PRESET_NONE: string[] = [];
 export const PRESET_READ_ONLY: string[] = ["read", "grep", "find", "ls"];
 export const PRESET_DEFAULT: string[] = ["read", "bash", "edit", "write"];
 export const PRESET_FULL: string[] = ["bash", "read", "edit", "write", "grep", "find", "ls"];
+/**
+ * The fork's own question tool (lib/harness/plan-question-extension.ts, docs/agents/harness.md),
+ * named here — a module with no pi import — so a tool pin may name it: the `ask` execution
+ * mode pins it beside the read-only tools. It lives here and not next to the extension for
+ * the same reason the presets do: lib/session-tool-selection.ts reads the pinnable names and
+ * must stay free of the extension's dependencies.
+ */
+export const ASK_USER_TOOL_NAME = "ask_user"; // fork: plan-question
 /** The built-in tools Settings › General switches in the global defaultTools; `bash` is the active shell. */
 export const SETTINGS_BUILTIN_TOOLS: readonly string[] = ["read", "grep", "find", "ls", "edit", "write", "bash"];
 

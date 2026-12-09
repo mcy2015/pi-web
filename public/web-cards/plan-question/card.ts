@@ -17,7 +17,7 @@ type Question = { question: string; header?: string; options: QuestionOption[]; 
  */
 type Answer = { selected: string[]; other?: string };
 /** An answered question as pi-plan-mode's `details.answers` lists it (its index is 1-based), for the summary. */
-type Given = { questionId: string; answer: string; wasCustom: boolean; optionIndex?: number };
+type Given = { id: string; answer: string; wasCustom: boolean; optionIndex?: number };
 type Details = { cancelled?: boolean; reason?: string; questions?: Question[]; answers?: Answer[] | Given[] | null };
 
 type Card = {
@@ -54,6 +54,7 @@ const CSS = `
 .option { appearance: none; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 12px; border: none; border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; transition: background 150ms ease; }
 .option:hover, .option:focus, .option.custom:focus-within:not(.filled) { background: var(--bg-hover); }
 .option:focus { outline: none; }
+.option[aria-selected="true"]:focus, .option[aria-checked="true"]:focus { box-shadow: inset 0 0 0 1px var(--accent); }
 .option[aria-selected="true"], .option[aria-checked="true"], .option.filled { background: var(--bg-selected); }
 .num { flex: none; width: 20px; line-height: 21px; font-weight: 500; color: var(--text-dim); }
 .option[aria-selected="true"] .num, .option.filled .num { color: var(--text); }
@@ -400,6 +401,7 @@ export default function planQuestionCard(initial: Card) {
     input.placeholder = TEXT.answerPlaceholder;
     input.value = other[tab];
     input.dataset.index = String(options.length);
+    custom.onclick = () => input.focus();
     custom.append(num, input);
     list.append(choices, custom);
     body.append(list);
@@ -439,6 +441,7 @@ export default function planQuestionCard(initial: Card) {
       grow(input);
     };
     sync();
+    grow(input);
     card.el.replaceChildren(root);
     if (focusTarget === "primary") root.querySelector<HTMLElement>(".foot .primary")?.focus();
     else if (focusTarget !== null) root.querySelector<HTMLElement>(`[data-index="${focusTarget}"]`)?.focus();
@@ -484,7 +487,8 @@ export default function planQuestionCard(initial: Card) {
         event.preventDefault();
         if (!answered(tab)) return;
         if (last()) {
-          focusTarget = "primary";
+          // Submit is disabled until every question is answered: then back to the first row, not the body.
+          focusTarget = complete() ? "primary" : 0;
           render();
         } else go(tab + 1);
       }

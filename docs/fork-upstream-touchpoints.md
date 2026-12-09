@@ -56,7 +56,15 @@ Phase 2c (the `plan-question` named inline extension takes `plan_mode_question` 
 | `docs/adr/0008-web-plugins.md` | the Status section's amendments (after "Amended 2026-12-01"); point 11 after point 10 | "Amended 2026-12-08 (fork)": pi-web's own folder-less extensions — a built-in and a named inline one — keep their cards in `public/web-cards/<name>/`, resolved from the package root (`webCardRoot`) | 9 | done (T3' 2026-12-08) |
 | **Untouched**: `lib/types.ts`, `lib/extension-ui-host.ts`, `lib/agent-session-wrapper.ts`, `components/ChatWindow.tsx` (back at the upstream baseline since the Phase 2b revert), `hooks/*`, `package.json` (`files` already ships `public/`), `lib/extension-ui-host.ts`'s request body (the card is served through the ADR 0008 `webCard` field the host already sets on a claim) | | | | |
 
-Phase 2d (2026-12-09, `ask_user` on every execution mode and the card in ZCode's elicitation layout, `docs/plans/pi-web-phase2d-ask-user.plan.zh-CN.md`): **no new upstream touch** — the second tool is registered inside the existing `lib/harness/plan-question-extension.ts`, the `ask` mode's tool list grows inside `lib/harness/execution-mode-state.ts`, and the card is fork-local under `public/`. The Phase 2c rows above are unchanged.
+Phase 2d (2026-12-09, `ask_user` on every execution mode and the card in ZCode's elicitation layout, `docs/plans/pi-web-phase2d-ask-user.plan.zh-CN.md`). The second tool is registered inside the existing `lib/harness/plan-question-extension.ts`, the `ask` mode's tool list grows inside `lib/harness/execution-mode-state.ts`, and the card is fork-local under `public/`; the one thing that had to reach upstream files is the tool pin — a pin may now name `ask_user`:
+
+| File | Anchor | What | Lines | Status |
+|---|---|---|---|---|
+| `lib/tool-presets.ts` | after `PRESET_FULL`, with its JSDoc | `export const ASK_USER_TOOL_NAME = "ask_user";` — the fork's own tool's name lives in this pi-free module so `session-tool-selection.ts` can read the pinnable names without the extension's dependencies | 1 (+ the comment) | done (Phase 2d review B1, 2026-12-09) |
+| `lib/session-tool-selection.ts` | `:2` import; the `BUILTIN_TOOL_NAMES` → `PINNABLE_TOOL_NAMES` constant and its use in `parseToolSelectionData`; the 400 text | a tool selection may contain `ask_user` beside pi's built-in names; without this the `ask` execution mode's pin (which now carries it) was refused with a 400 on every switch into the mode and on `agent/new` with `mode: "ask"` | 4 | done (2026-12-09) |
+| `lib/session-tool-selection.test.mjs` | the "tool selections accept only built-in tools" case | `["read", "ask_user"]` accepted, `plan_mode_question` and other extension tools still refused, an entry carrying it round-trips | ~4 | done (2026-12-09) |
+
+The Phase 2c rows above are unchanged.
 
 ## Touches moved or added by the v0.21.0 sync
 

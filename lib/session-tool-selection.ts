@@ -1,5 +1,5 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import { PRESET_FULL } from "./tool-presets";
+import { ASK_USER_TOOL_NAME, PRESET_FULL } from "./tool-presets"; // fork: plan-question (ASK_USER_TOOL_NAME)
 import type { SessionEntry } from "./types";
 import { refusal } from "./errors";
 
@@ -20,7 +20,8 @@ export interface ClearedSessionToolSelectionData {
   cleared: true;
 }
 
-const BUILTIN_TOOL_NAMES = new Set(PRESET_FULL);
+/** pi's built-in tools, and the fork's own question tool that the `ask` execution mode pins (docs/agents/harness.md). */
+const PINNABLE_TOOL_NAMES = new Set([...PRESET_FULL, ASK_USER_TOOL_NAME]); // fork: plan-question
 const CLEARED = Symbol("cleared-tool-selection");
 
 function parseToolSelectionData(data: unknown): string[] | typeof CLEARED | undefined {
@@ -30,7 +31,7 @@ function parseToolSelectionData(data: unknown): string[] | typeof CLEARED | unde
   if (candidate.cleared === true) return CLEARED;
   if (
     !Array.isArray(candidate.tools)
-    || candidate.tools.some((tool) => typeof tool !== "string" || !BUILTIN_TOOL_NAMES.has(tool))
+    || candidate.tools.some((tool) => typeof tool !== "string" || !PINNABLE_TOOL_NAMES.has(tool)) // fork: plan-question
   ) return undefined;
   return [...new Set(candidate.tools as string[])];
 }
@@ -54,7 +55,7 @@ export function readSessionToolSelection(entries: readonly SessionEntry[]): stri
 export function validateSessionToolSelection(tools: unknown): string[] {
   const parsed = parseToolSelectionData({ version: 1, tools });
   if (parsed === undefined || parsed === CLEARED) {
-    throw refusal("toolNames must contain only built-in tool names", 400);
+    throw refusal("toolNames must contain only built-in tool names, or ask_user", 400); // fork: plan-question
   }
   return parsed;
 }

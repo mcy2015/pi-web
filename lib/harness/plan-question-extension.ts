@@ -6,7 +6,7 @@
 // its own; the model then calls this one with the same parameters and reads the same `details`,
 // so pi-plan-mode's remaining logic — which knows the tool by name only — goes on working. The
 // UI is shared: an ADR 0008 web card (public/web-cards/plan-question/card.ts, resolved for
-// `builtin:plan-question`) answers the `ctx.ui.custom` request, with the pi TUI questionnaire of
+// `<inline:plan-question>`) answers the `ctx.ui.custom` request, with the pi TUI questionnaire of
 // lib/harness/plan-question-questionnaire.ts as the fallback when the card cannot load. Both
 // answer in pi-ask-user's shape, `Answer[] | undefined` (lib/harness/plan-question-answers.ts),
 // which `plan_mode_question` maps to pi-plan-mode's `answerFor`. Nothing is imported from either
@@ -17,9 +17,14 @@
 
 import { defineTool, type ExtensionFactory, type InlineExtension } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { ASK_USER_TOOL_NAME } from "../tool-presets";
 import { WEB_CARD_CHANNEL, WEB_CLAIM_CHANNEL } from "../web-plugins";
-import { type Answer, DECLINED, formatAnswers, normalizeAnswers, type Question, questionsProblem } from "./plan-question-answers";
+import { type Answer, DECLINED, formatAnswers, MAX_OTHER_CHARS, normalizeAnswers, type Question, questionsProblem } from "./plan-question-answers";
 import { PlanQuestionQuestionnaire } from "./plan-question-questionnaire";
+
+// The name lives in lib/tool-presets.ts (a module with no pi import) so that a tool pin may
+// name it — lib/session-tool-selection.ts reads the pinnable names; re-exported for callers.
+export { ASK_USER_TOOL_NAME };
 
 export const PLAN_MODE_QUESTION_TOOL_NAME = "plan_mode_question";
 
@@ -35,9 +40,6 @@ export const PLAN_QUESTION_INLINE_PATH = `<inline:${PLAN_QUESTION_INLINE_NAME}>`
 
 /** The built-in's card module, relative to `public/web-cards/plan-question/` (ADR 0008): both tools'. */
 export const PLAN_QUESTION_CARD_ENTRY = "./card.ts";
-
-/** The general question tool (examples/pi-ask-user's `ask_user`), for every execution mode. */
-export const ASK_USER_TOOL_NAME = "ask_user";
 
 /** pi-plan-mode's cap on a free-form answer, which its questionnaire enforces while typing. */
 export const MAX_PLAN_MODE_RESPONSE_LENGTH = 4000;
@@ -272,23 +274,44 @@ export const ASK_USER_PARAMS = Type.Object({
 
 /**
  * The card's (or the TUI fallback's) answer — `Answer[] | undefined`, pi-ask-user's shape, which
- * both question tools share — checked as pi-ask-user's `normalizeAnswers` checks it: only the
- * question's own option labels, at least one choice each, and one at most, since pi-plan-mode
- * has no multi-select. A set that fails is no answer, so it reads as cancelled. What passes is
- * mapped to pi-plan-mode's `answerFor`: a preset option by its label and 1-based index, the
- * person's own words as a custom answer, kept within the package's limit.
+ * both question tools share — checked as pi-ask-user's `normalizeAnswers` checks it (one answer
+ * per question, only the question's own options, at least one choice each and one at most since
+ * pi-plan-mode has no multi-select), then mapped to pi-plan-mode's `answerFor`: a preset option
+ * by its label and 1-based index, the person's own words as a custom answer, kept within the
+ * package's limit. A set that fails is no answer, so it reads as cancelled.
+ *
+ * The check is done by position rather than through `normalizeAnswers` because the card hands
+ * back the labels as the model wrote them (the tool's raw arguments) while these questions are
+ * pi-plan-mode's trimmed copy, and because pi-plan-mode, unlike `questionsProblem`, does not
+ * forbid two options with one label: `normalizeAnswers` matches by label text and would read a
+ * repeated label as two picks. Each pick is matched to its question's options by exact text,
+ * else trimmed, and takes the first option of that label.
  */
 export function mapCardAnswers(questions: PlanQuestion[], value: Answer[] | undefined): PlanQuestionAnswer[] | undefined {
-  const answers = value === undefined ? undefined : normalizeAnswers(questions, value);
-  if (!answers) return undefined;
-  return questions.map((question, index) => {
-    const answer = answers[index];
-    if (answer.other !== undefined) {
-      return answerFor(question, answer.other.slice(0, MAX_PLAN_MODE_RESPONSE_LENGTH), { wasCustom: true });
+  if (!Array.isArray(value) || value.length !== questions.length) return undefined;
+  const answers: PlanQuestionAnswer[] = [];
+  for (const [index, question] of questions.entries()) {
+    const raw = value[index];
+    if (!raw || typeof raw !== "object") return undefined;
+    const picked: number[] = [];
+    if (raw.selected !== undefined) {
+      if (!Array.isArray(raw.selected)) return undefined;
+      for (const choice of raw.selected) {
+        if (typeof choice !== "string") return undefined;
+        const trimmed = choice.trim();
+        const at = question.options.findIndex((option) => option.label === choice || option.label === trimmed);
+        if (at === -1) return undefined;
+        if (!picked.includes(at)) picked.push(at);
+      }
     }
-    const label = answer.selected[0];
-    return answerFor(question, label, { wasCustom: false, optionIndex: question.options.findIndex((option) => option.label === label) + 1 });
-  });
+    const text = typeof raw.other === "string" ? raw.other.trim().slice(0, MAX_OTHER_CHARS) : "";
+    const count = picked.length + (text ? 1 : 0);
+    if (count === 0 || count > 1) return undefined;
+    answers.push(text
+      ? answerFor(question, text.slice(0, MAX_PLAN_MODE_RESPONSE_LENGTH), { wasCustom: true })
+      : answerFor(question, question.options[picked[0]].label, { wasCustom: false, optionIndex: picked[0] + 1 }));
+  }
+  return answers;
 }
 
 /**
