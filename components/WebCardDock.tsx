@@ -3,8 +3,12 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
+import { useIsMobile } from "@/hooks/useIsMobile";
 
 export const WEB_CARD_DOCK_ID = "pi-web-web-card-dock";
+
+/** The column inside the dock, bounded like the composer; the portal target. */
+export const WEB_CARD_DOCK_COLUMN = "[data-web-card-dock-column]";
 
 /**
  * The slot above the composer where a tool call's web card floats while it waits on the person
@@ -12,7 +16,21 @@ export const WEB_CARD_DOCK_ID = "pi-web-web-card-dock";
  * a card inside the transcript's tool card, under a tool header, is where the eye is not.
  */
 export function WebCardDockTarget() {
-  return <div id={WEB_CARD_DOCK_ID} style={{ padding: "0 16px", marginBottom: 8, flexShrink: 0 }} />;
+  const isMobile = useIsMobile();
+  return (
+    <div
+      id={WEB_CARD_DOCK_ID}
+      style={{
+        flexShrink: 0,
+        padding: "0 16px 8px",
+        // The composer's own gutters (ChatInput's fieldset): desktop keeps 36px more on the
+        // right for the chat minimap, so the card's column lines up with the composer below it.
+        paddingRight: isMobile ? 16 : 52,
+      }}
+    >
+      <div style={{ maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }} data-web-card-dock-column />
+    </div>
+  );
 }
 
 /**
@@ -26,7 +44,8 @@ export function WebCardDock({ active, toolName, children }: { active: boolean; t
   const [dock, setDock] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!active) return;
-    setDock(document.getElementById(WEB_CARD_DOCK_ID));
+    const slot = document.getElementById(WEB_CARD_DOCK_ID);
+    setDock(slot?.querySelector<HTMLElement>(WEB_CARD_DOCK_COLUMN) ?? slot);
   }, [active]);
   if (!active) return <>{children}</>;
   return (
