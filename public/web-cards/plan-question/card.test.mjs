@@ -307,6 +307,14 @@ test("one question: a pill and the question, borderless rows with label and desc
   const root = cssRule("#card");
   assert.match(root, /font-size:\s*12px/);
   assert.match(root, /line-height:\s*18px/);
+  // The page pads its #card 10px at each side (lib/web-card-shell.ts): the ask box takes that room
+  // off, so in the dock it sits on the column's edge, beside the todo and plan panels; the states a
+  // tool card shows in place, with no box of their own, keep it.
+  assert.match(root, /padding-left:\s*0/);
+  assert.match(root, /padding-right:\s*0/);
+  const inPlace = cssRule("#card > :not(.ask)");
+  assert.match(inPlace, /padding-left:\s*10px/);
+  assert.match(inPlace, /padding-right:\s*10px/);
   assert.match(cssRule(".pill"), /border-radius:\s*999px/);
   assert.match(cssRule(".pill"), /max-width:\s*160px/);
   assert.match(cssRule(".pill"), /font-size:\s*11px/);

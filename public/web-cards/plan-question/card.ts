@@ -39,8 +39,13 @@ type Card = {
 // so a viewport unit in here would feed back into the card's own height: the cap is in rem only.
 // The scale sits on the shell's `#card` (the page's own element, sized at 13px there), so the
 // states without the box — the summary, a declined or a pending list — are set in it as well.
+// The page also pads that element 10px at each side (lib/web-card-shell.ts). The ask box is the
+// card's own edge where it waits, in the dock above the composer beside the todo and plan panels,
+// so the card takes that room off and lines up with them; the states a tool card shows in place
+// have no box of their own and keep it as their inset.
 const CSS = `
-#card { font-size: 12px; line-height: 18px; }
+#card { font-size: 12px; line-height: 18px; padding-left: 0; padding-right: 0; }
+#card > :not(.ask) { padding-left: 10px; padding-right: 10px; }
 .ask { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; max-height: 42rem; padding: 8px 10px; overflow: hidden; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-panel); }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex: none; }
 .title { flex: 1; min-width: 0; line-height: 18px; }
