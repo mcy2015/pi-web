@@ -5,8 +5,9 @@ import type { SessionEntry } from "../types";
 /**
  * The fork's execution modes (docs/agents/harness.md). `default`, `confirm`, `auto-edit` and
  * `full` pin no tools: the session follows its tool selection as before, and the approval
- * gate (T2) tells them apart. `ask` and `plan` pin a read-only loadout; `plan` adds `bash`
- * for plan-mode's own helpers.
+ * gate (T2) tells them apart. `ask` and `plan` pin a read-only loadout; `ask` adds `ask_user`,
+ * the plan-question built-in's general question tool; `plan` adds `bash` for plan-mode's own
+ * helpers.
  */
 export type ExecutionMode = "default" | "ask" | "plan" | "confirm" | "auto-edit" | "full";
 
@@ -64,7 +65,7 @@ export function appendSessionExecutionMode(sm: SessionManager, mode: ExecutionMo
 export function executionModeToolNames(mode: ExecutionMode): string[] | undefined {
   switch (mode) {
     case "ask":
-      return [...PRESET_READ_ONLY];
+      return [...PRESET_READ_ONLY, "ask_user"];
     case "plan":
       return [...PRESET_READ_ONLY, "bash"];
     default:

@@ -1,9 +1,13 @@
-// The Plan-mode questions as a pi TUI component: what Pi Web shows in its extension panel
-// when the plan-question web card cannot load (lib/harness/plan-question-extension.ts opens
-// it through `ctx.ui.custom`). Adapted from examples/pi-ask-user/questionnaire.ts, on
-// @earendil-works/pi-tui alone — never @narumitw/pi-tui-kit: one preset answer per question
-// (or the person's own words through "Other"), several questions as tabs followed by a review
-// tab, and one `done` with the whole set, as the web card reports it. Escape is cancel.
+// The questions of both question tools as a pi TUI component: what Pi Web shows in its extension
+// panel when the plan-question web card cannot load (lib/harness/plan-question-extension.ts opens
+// it through `ctx.ui.custom`, for `plan_mode_question` and for `ask_user`). A copy of
+// examples/pi-ask-user/questionnaire.ts on @earendil-works/pi-tui alone — never
+// @narumitw/pi-tui-kit: several questions as tabs followed by a review tab, Space toggling the
+// options of a multi-select question, "Other" for the person's own words, and one `done` with the
+// whole set in pi-ask-user's shape (`Answer[] | undefined`, which lib/harness/plan-question-
+// extension.ts maps for plan_mode_question). Escape is cancel. The only changes from the original
+// are the imports and displayText(): the model's text is stripped of escape and control
+// sequences before it reaches the terminal.
 
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
@@ -13,10 +17,11 @@ import {
   matchesKey,
   replaceControlCharacters,
   stripTerminalSequences,
+  truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import type { PlanQuestion, PlanQuestionCardAnswer } from "./plan-question-extension";
+import { type Answer, normalizeAnswers, type Question } from "./plan-question-answers";
 
 const OTHER = "Other";
 
@@ -29,21 +34,20 @@ function displayText(value: string, fallback: string): string {
 export class PlanQuestionQuestionnaire implements Component {
   private tab = 0;
   private readonly cursor: number[];
-  /** The preset option picked per question, 0-based; undefined while unanswered or answered in own words. */
-  private readonly picked: (number | undefined)[];
+  private readonly picked: Set<string>[];
   private readonly other: string[];
   private editing = false;
   private readonly input = new Input();
   private cached: { width: number; lines: string[] } | undefined;
 
   constructor(
-    private readonly questions: readonly PlanQuestion[],
+    private readonly questions: readonly Question[],
     private readonly theme: Theme,
     private readonly requestRender: () => void,
-    private readonly done: (answers: PlanQuestionCardAnswer[] | undefined) => void,
+    private readonly done: (answers: Answer[] | undefined) => void,
   ) {
     this.cursor = questions.map(() => 0);
-    this.picked = questions.map(() => undefined);
+    this.picked = questions.map(() => new Set<string>());
     this.other = questions.map(() => "");
     this.input.onSubmit = (value) => this.finishEditing(value);
     this.input.onEscape = () => this.stopEditing();
@@ -58,17 +62,15 @@ export class PlanQuestionQuestionnaire implements Component {
     return this.multi && this.tab === this.questions.length;
   }
 
-  /** The whole set once every question is answered; undefined while one is not. */
-  private answers(): PlanQuestionCardAnswer[] | undefined {
-    if (this.questions.some((_, index) => !this.answered(index))) return undefined;
-    return this.questions.map((question, index) =>
-      this.picked[index] !== undefined
-        ? { questionId: question.id, optionIndex: this.picked[index] }
-        : { questionId: question.id, text: this.other[index] });
+  private answers(): Answer[] | undefined {
+    return normalizeAnswers(
+      this.questions,
+      this.questions.map((_, i) => ({ selected: [...this.picked[i]], other: this.other[i] })),
+    );
   }
 
   private answered(index: number): boolean {
-    return this.picked[index] !== undefined || this.other[index].trim() !== "";
+    return this.picked[index].size > 0 || this.other[index].trim() !== "";
   }
 
   private refresh(): void {
@@ -81,7 +83,7 @@ export class PlanQuestionQuestionnaire implements Component {
     if (answers) this.done(answers);
   }
 
-  /** After an answer: the next unanswered question, else the review, else done. */
+  /** After a single-select pick: the next unanswered question, else the review, else done. */
   private advance(): void {
     if (!this.multi) {
       this.submit();
@@ -99,16 +101,25 @@ export class PlanQuestionQuestionnaire implements Component {
       this.input.setValue(this.other[this.tab]);
       return;
     }
-    this.picked[this.tab] = index;
+    const label = question.options[index].label;
+    const picked = this.picked[this.tab];
+    if (question.multiSelect) {
+      if (picked.has(label)) picked.delete(label);
+      else picked.add(label);
+      return;
+    }
+    picked.clear();
+    picked.add(label);
     this.other[this.tab] = "";
     this.advance();
   }
 
   private finishEditing(value: string): void {
+    const question = this.questions[this.tab];
     this.other[this.tab] = value.trim();
     this.stopEditing();
-    if (this.other[this.tab]) {
-      this.picked[this.tab] = undefined;
+    if (!question.multiSelect && this.other[this.tab]) {
+      this.picked[this.tab].clear();
       this.advance();
       this.refresh();
     }
@@ -146,8 +157,12 @@ export class PlanQuestionQuestionnaire implements Component {
       } else if (Number.isInteger(digit) && digit >= 1 && digit <= rows) {
         this.cursor[this.tab] = digit - 1;
         this.activate(digit - 1);
-      } else if (matchesKey(data, Key.space) || matchesKey(data, Key.enter)) {
+      } else if (matchesKey(data, Key.space)) {
         this.activate(this.cursor[this.tab]);
+      } else if (matchesKey(data, Key.enter)) {
+        // Enter picks, except in an answered multi-select question, which it leaves.
+        if (this.questions[this.tab].multiSelect && this.answered(this.tab)) this.advance();
+        else this.activate(this.cursor[this.tab]);
       } else {
         return;
       }
@@ -191,7 +206,7 @@ export class PlanQuestionQuestionnaire implements Component {
       ? "Enter save · Esc back"
       : this.onReview
         ? "Enter submit · ←→ questions · Esc cancel"
-        : `↑↓ move · Enter pick${this.multi ? " · ←→ questions" : ""} · Esc cancel`;
+        : `↑↓ move · ${this.questions[this.tab].multiSelect ? "Space toggle · Enter next" : "Enter pick"}${this.multi ? " · ←→ questions" : ""} · Esc cancel`;
     wrap(theme.fg("dim", help), " ");
     lines.push(theme.fg("accent", "─".repeat(w)));
     this.cached = { width, lines };
@@ -200,35 +215,39 @@ export class PlanQuestionQuestionnaire implements Component {
 
   private renderQuestion(w: number, lines: string[], wrap: (text: string, indent?: string) => void): void {
     const { theme } = this;
-    const tab = this.tab;
-    const question = this.questions[tab];
-    const cursor = this.cursor[tab];
-    wrap(theme.bold(displayText(question.question, `Question ${tab + 1}`)), " ");
+    const question = this.questions[this.tab];
+    const picked = this.picked[this.tab];
+    const cursor = this.cursor[this.tab];
+    wrap(theme.bold(displayText(question.question, `Question ${this.tab + 1}`)), " ");
     lines.push("");
-    const rows = [...question.options, { label: OTHER, description: "" }];
+    const rows = [...question.options, { label: OTHER, description: "", preview: undefined }];
     rows.forEach((option, i) => {
       const isOther = i === question.options.length;
-      const on = isOther ? this.other[tab] !== "" : this.picked[tab] === i;
-      const mark = on ? "(•)" : "( )";
+      const on = isOther ? this.other[this.tab] !== "" : picked.has(option.label);
+      const mark = question.multiSelect ? (on ? "[x]" : "[ ]") : on ? "(•)" : "( )";
       const pointer = i === cursor ? theme.fg("accent", "› ") : "  ";
-      const text = isOther && this.other[tab] ? `${OTHER}: ${displayText(this.other[tab], OTHER)}` : displayText(option.label, `Option ${i + 1}`);
+      const text = isOther && this.other[this.tab] ? `${OTHER}: ${displayText(this.other[this.tab], OTHER)}` : displayText(option.label, `Option ${i + 1}`);
       wrap(`${pointer}${theme.fg(on ? "accent" : "text", `${mark} ${i + 1}. ${text}`)}`, " ");
       if (option.description) wrap(theme.fg("muted", displayText(option.description, "")), "        ");
       if (isOther && this.editing) {
         for (const line of this.input.render(Math.max(10, w - 8))) lines.push(`        ${line}`);
       }
     });
+    const preview = question.options[cursor]?.preview;
+    if (preview) {
+      lines.push("");
+      for (const line of preview.split("\n")) {
+        lines.push(` ${theme.fg("dim", "│")} ${truncateToWidth(line, Math.max(1, w - 3))}`);
+      }
+    }
   }
 
   private renderReview(wrap: (text: string, indent?: string) => void): void {
     const { theme } = this;
     this.questions.forEach((question, i) => {
-      const option = this.picked[i] === undefined ? undefined : question.options[this.picked[i]!];
-      const answer = option
-        ? theme.fg("text", displayText(option.label, `Option ${this.picked[i]! + 1}`))
-        : this.other[i]
-          ? theme.fg("text", `"${displayText(this.other[i], OTHER)}"`)
-          : theme.fg("warning", "unanswered");
+      const parts = [...this.picked[i]].map((label) => displayText(label, label));
+      if (this.other[i]) parts.push(`"${displayText(this.other[i], OTHER)}"`);
+      const answer = parts.length ? theme.fg("text", parts.join(", ")) : theme.fg("warning", "unanswered");
       wrap(`${theme.fg("muted", `${displayText(question.header, `Question ${i + 1}`)}: `)}${answer}`, " ");
     });
   }

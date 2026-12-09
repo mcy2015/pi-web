@@ -1,17 +1,24 @@
-// Pi Web's `plan-question` built-in: @narumitw/pi-plan-mode's `plan_mode_question` tool, taken
-// over in web sessions. preferPiWebPlanQuestionExtension() (lib/harness/plan-question-prefer.ts)
-// drops that package's registration of the tool name once this built-in has registered its own;
-// the model then calls this one with the same parameters and reads the same `details`, so the
-// package's remaining logic — which knows the tool by name only — goes on working. Only the UI
-// differs: an ADR 0008 web card (public/web-cards/plan-question/card.ts, resolved for
+// Pi Web's `plan-question` built-in: two tools, one card. @narumitw/pi-plan-mode's
+// `plan_mode_question` tool is taken over in web sessions, and a general `ask_user` —
+// examples/pi-ask-user's tool, without the option preview — is registered beside it for every
+// execution mode. preferPiWebPlanQuestionExtension() (lib/harness/plan-question-prefer.ts)
+// drops those packages' registrations of the two tool names once this built-in has registered
+// its own; the model then calls this one with the same parameters and reads the same `details`,
+// so pi-plan-mode's remaining logic — which knows the tool by name only — goes on working. The
+// UI is shared: an ADR 0008 web card (public/web-cards/plan-question/card.ts, resolved for
 // `builtin:plan-question`) answers the `ctx.ui.custom` request, with the pi TUI questionnaire of
-// lib/harness/plan-question-questionnaire.ts as the fallback when the card cannot load. Nothing
-// is imported from the package: the parameter schema, the texts and the result shapes below are
-// copies of its 0.59.2 (dist/chunks/chunk-MJV6WNHK.ts, "src/question-tool.ts"), which the unit
-// test pins — against the installed package when there is one.
+// lib/harness/plan-question-questionnaire.ts as the fallback when the card cannot load. Both
+// answer in pi-ask-user's shape, `Answer[] | undefined` (lib/harness/plan-question-answers.ts),
+// which `plan_mode_question` maps to pi-plan-mode's `answerFor`. Nothing is imported from either
+// package: `plan_mode_question`'s parameter schema, texts and result shapes below are copies of
+// pi-plan-mode's 0.59.2 (dist/chunks/chunk-MJV6WNHK.ts, "src/question-tool.ts"), and `ask_user`'s
+// are copies of examples/pi-ask-user/extension.ts and answers.ts — the unit test pins both against
+// their source when it is there.
 
 import { defineTool, type ExtensionFactory, type InlineExtension } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { WEB_CARD_CHANNEL, WEB_CLAIM_CHANNEL } from "../web-plugins";
+import { type Answer, DECLINED, formatAnswers, normalizeAnswers, type Question, questionsProblem } from "./plan-question-answers";
 import { PlanQuestionQuestionnaire } from "./plan-question-questionnaire";
 
 export const PLAN_MODE_QUESTION_TOOL_NAME = "plan_mode_question";
@@ -26,8 +33,11 @@ export const PLAN_MODE_QUESTION_TOOL_NAME = "plan_mode_question";
 export const PLAN_QUESTION_INLINE_NAME = "plan-question";
 export const PLAN_QUESTION_INLINE_PATH = `<inline:${PLAN_QUESTION_INLINE_NAME}>`;
 
-/** The built-in's card module, relative to `public/web-cards/plan-question/` (ADR 0008). */
+/** The built-in's card module, relative to `public/web-cards/plan-question/` (ADR 0008): both tools'. */
 export const PLAN_QUESTION_CARD_ENTRY = "./card.ts";
+
+/** The general question tool (examples/pi-ask-user's `ask_user`), for every execution mode. */
+export const ASK_USER_TOOL_NAME = "ask_user";
 
 /** pi-plan-mode's cap on a free-form answer, which its questionnaire enforces while typing. */
 export const MAX_PLAN_MODE_RESPONSE_LENGTH = 4000;
@@ -43,16 +53,6 @@ export interface PlanQuestion {
   header: string;
   question: string;
   options: PlanQuestionOption[];
-}
-
-/**
- * One answer as the card (or the TUI fallback) hands it back: a preset option by its 0-based
- * index, or the person's own words. `undefined` for the whole set means cancelled.
- */
-export interface PlanQuestionCardAnswer {
-  questionId: string;
-  optionIndex?: number;
-  text?: string;
 }
 
 /** One answer as pi-plan-mode records it (`answerFor`): `optionIndex` is 1-based, for a preset option only. */
@@ -234,52 +234,60 @@ function planModeQuestionCancelled(questions: PlanQuestion[], reason: PlanQuesti
   };
 }
 
+/** What the `ask_user` result carries for renderers: the questions, and the answers or null when declined (pi-ask-user's). */
+export interface AskUserDetails {
+  questions: Question[];
+  answers: Answer[] | null;
+}
+
+type AskUserResult = {
+  content: [{ type: "text"; text: string }];
+  details: AskUserDetails;
+};
+
 /**
- * The card's answer, checked against its questions as pi-plan-mode checks its questionnaire's:
- * one answer per question, named by `questionId`; a custom answer carries text and no option
- * index, a preset one a valid index and no text. A malformed set throws the same errors the
- * package's would; a custom answer that is blank is no answer, so the set reads as cancelled.
+ * `ask_user`'s parameter schema as pi-ask-user registers it (examples/pi-ask-user/extension.ts),
+ * a TypeBox object, minus the option `preview` this fork does not take: 1–4 questions; each a
+ * `question`, a `header`, 2–4 options of `label` + `description`, and an optional `multiSelect`.
  */
-export function mapCardAnswers(questions: PlanQuestion[], value: PlanQuestionCardAnswer[] | undefined): PlanQuestionAnswer[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length !== questions.length) {
-    throw new Error("Questionnaire returned an incomplete answer set");
-  }
-  // Questions may share an id (nothing forbids it): each answer then takes the first of their
-  // indices not taken yet, as the package maps answers by position.
-  const indicesById = new Map<string, number[]>();
-  for (const [index, question] of questions.entries()) {
-    const indices = indicesById.get(question.id);
-    if (indices) indices.push(index);
-    else indicesById.set(question.id, [index]);
-  }
-  const choices = new Map<number, { text: string } | { optionIndex: number }>();
-  for (const raw of value) {
-    const indices = isObject(raw) && typeof raw.questionId === "string" ? indicesById.get(raw.questionId) : undefined;
-    const index = indices?.find((candidate) => !choices.has(candidate));
-    if (index === undefined) {
-      throw new Error(indices ? "Questionnaire returned duplicate answers" : "Questionnaire returned an answer for an unknown question");
-    }
-    if (raw.text !== undefined) {
-      if (typeof raw.text !== "string" || raw.optionIndex !== undefined) {
-        throw new Error("Questionnaire returned a custom answer with an option index");
-      }
-      if (!raw.text.trim()) return undefined;
-      choices.set(index, { text: raw.text.slice(0, MAX_PLAN_MODE_RESPONSE_LENGTH) });
-    } else {
-      const optionIndex = raw.optionIndex;
-      if (typeof optionIndex !== "number" || !Number.isInteger(optionIndex) || !questions[index].options[optionIndex]) {
-        throw new Error("Questionnaire returned an invalid selected option");
-      }
-      choices.set(index, { optionIndex });
-    }
-  }
+const OptionSchema = Type.Object({
+  label: Type.String({ description: "The choice itself, 1 to 5 words" }),
+  description: Type.String({ description: "What picking it means, or what it implies" }),
+});
+
+const QuestionSchema = Type.Object({
+  question: Type.String({ description: "The full question, ending with a question mark" }),
+  header: Type.String({ description: "A very short label for the question's tab, at most 12 characters" }),
+  options: Type.Array(OptionSchema, {
+    minItems: 2,
+    maxItems: 4,
+    description: "2 to 4 distinct choices. Do not add an \"Other\" choice: the person can always write their own answer",
+  }),
+  multiSelect: Type.Optional(Type.Boolean({ description: "Let the person pick several options" })),
+});
+
+export const ASK_USER_PARAMS = Type.Object({
+  questions: Type.Array(QuestionSchema, { minItems: 1, maxItems: 4, description: "1 to 4 questions, asked together" }),
+});
+
+/**
+ * The card's (or the TUI fallback's) answer — `Answer[] | undefined`, pi-ask-user's shape, which
+ * both question tools share — checked as pi-ask-user's `normalizeAnswers` checks it: only the
+ * question's own option labels, at least one choice each, and one at most, since pi-plan-mode
+ * has no multi-select. A set that fails is no answer, so it reads as cancelled. What passes is
+ * mapped to pi-plan-mode's `answerFor`: a preset option by its label and 1-based index, the
+ * person's own words as a custom answer, kept within the package's limit.
+ */
+export function mapCardAnswers(questions: PlanQuestion[], value: Answer[] | undefined): PlanQuestionAnswer[] | undefined {
+  const answers = value === undefined ? undefined : normalizeAnswers(questions, value);
+  if (!answers) return undefined;
   return questions.map((question, index) => {
-    const choice = choices.get(index);
-    if (!choice) throw new Error("Questionnaire returned an incomplete answer set");
-    return "text" in choice
-      ? answerFor(question, choice.text, { wasCustom: true })
-      : answerFor(question, question.options[choice.optionIndex].label, { wasCustom: false, optionIndex: choice.optionIndex + 1 });
+    const answer = answers[index];
+    if (answer.other !== undefined) {
+      return answerFor(question, answer.other.slice(0, MAX_PLAN_MODE_RESPONSE_LENGTH), { wasCustom: true });
+    }
+    const label = answer.selected[0];
+    return answerFor(question, label, { wasCustom: false, optionIndex: question.options.findIndex((option) => option.label === label) + 1 });
   });
 }
 
@@ -305,9 +313,11 @@ export function planModeEnabled(entries: readonly unknown[]): boolean {
  * preferPiWebPlanQuestionExtension (lib/harness/plan-question-prefer.ts) can find it. It
  * registers `plan_mode_question` with pi-plan-mode's name, description, schema and result
  * shapes; the order of its checks is the package's too (Plan mode off comes first, then the
- * parameters, then the UI), so the model reads the same reply whatever went wrong. In place of
- * pi-tui-kit's questionnaire the tool opens a `ctx.ui.custom` request that Pi Web's card
- * claims (ADR 0008), and the TUI questionnaire answers when the card cannot load.
+ * parameters, then the UI), so the model reads the same reply whatever went wrong. Beside it,
+ * `ask_user` — pi-ask-user's tool for every execution mode, which checks the questions, then
+ * the UI, and never Plan mode. In place of pi-tui-kit's questionnaire each tool opens a
+ * `ctx.ui.custom` request that Pi Web's card claims (ADR 0008), and the TUI questionnaire answers
+ * when the card cannot load.
  */
 export function createPlanQuestionExtension(): InlineExtension {
   const factory: ExtensionFactory = (pi) => {
@@ -338,7 +348,7 @@ export function createPlanQuestionExtension(): InlineExtension {
           );
         }
 
-        const value = await ctx.ui.custom<PlanQuestionCardAnswer[] | undefined>((tui, theme, _keybindings, done) => {
+        const value = await ctx.ui.custom<Answer[] | undefined>((tui, theme, _keybindings, done) => {
           // Pi Web: its web card answers this request. Sent before the factory's first await.
           pi.events.emit(WEB_CLAIM_CHANNEL, { toolCallId });
           return new PlanQuestionQuestionnaire(parsed.questions, theme, () => tui.requestRender(), done);
@@ -360,8 +370,47 @@ export function createPlanQuestionExtension(): InlineExtension {
       },
     }));
 
-    // Pi Web: draw plan_mode_question's calls with this card, resolved inside public/web-cards/plan-question/.
+    pi.registerTool(defineTool({
+      name: ASK_USER_TOOL_NAME,
+      label: "Ask user",
+      description:
+        "Ask the user up to four multiple-choice questions and wait for the answers. Use it when a request is "
+        + "ambiguous or underspecified and the answer changes what you do next: unclear requirements, a choice "
+        + "between approaches with real trade-offs, or a preference only the user can state. Give each question 2 to "
+        + "4 concrete options with a short description of what each implies. "
+        + "The user can always answer in their own words instead. "
+        + "Do not use it for facts you can find out yourself, or to ask permission for routine steps.",
+      promptSnippet: "Ask the user multiple-choice questions when a request is ambiguous and the choice is theirs",
+      promptGuidelines: [
+        "Use ask_user instead of guessing when a request is ambiguous and the answer changes what you do; ask related questions together in one call.",
+        "Use ask_user only for decisions that are the user's to make, not for facts you can find out with your other tools.",
+      ],
+      parameters: ASK_USER_PARAMS,
+
+      async execute(toolCallId, params, _signal, _onUpdate, ctx): Promise<AskUserResult> {
+        const questions: Question[] = params.questions;
+        const problem = questionsProblem(questions);
+        if (problem) throw new Error(problem);
+        if (!ctx.hasUI) {
+          return { content: [{ type: "text", text: "Questions need an interactive session." }], details: { questions, answers: null } };
+        }
+
+        const value = await ctx.ui.custom<Answer[] | undefined>((tui, theme, _keybindings, done) => {
+          // Pi Web: its web card answers this request. Sent before the factory's first await.
+          pi.events.emit(WEB_CLAIM_CHANNEL, { toolCallId });
+          return new PlanQuestionQuestionnaire(questions, theme, () => tui.requestRender(), done);
+        });
+
+        // The card's answer comes from the browser: read it as the TUI's would be.
+        const answers = value === undefined ? undefined : normalizeAnswers(questions, value);
+        const details: AskUserDetails = { questions, answers: answers ?? null };
+        return { content: [{ type: "text", text: answers ? formatAnswers(questions, answers) : DECLINED }], details };
+      },
+    }));
+
+    // Pi Web: draw both tools' calls with this one card, resolved inside public/web-cards/plan-question/.
     pi.events.emit(WEB_CARD_CHANNEL, { tool: PLAN_MODE_QUESTION_TOOL_NAME, entry: PLAN_QUESTION_CARD_ENTRY });
+    pi.events.emit(WEB_CARD_CHANNEL, { tool: ASK_USER_TOOL_NAME, entry: PLAN_QUESTION_CARD_ENTRY });
   };
   return { name: PLAN_QUESTION_INLINE_NAME, factory };
 }
