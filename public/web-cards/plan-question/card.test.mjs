@@ -22,8 +22,12 @@ class Element {
     this.className = "";
     this.style = {};
     this.disabled = false;
-    // A textarea's content height: what its auto-grow measures, one line of text here.
-    this.scrollHeight = 21;
+  }
+  // A textarea's content height: what its auto-grow measures, one line of text here. An element
+  // has a height only once it is in the page, so a detached node measures 0, as in the browser.
+  get scrollHeight() {
+    for (let at = this.parentNode; at; at = at.parentNode) if (at === globalThis.document?.body) return 21;
+    return 0;
   }
   get classList() {
     const names = () => this.className.split(/\s+/).filter(Boolean);
@@ -163,6 +167,8 @@ const MULTI = { id: "m1", header: "Features", question: "Which features matter?"
 function mount(t, { questions = QUESTIONS, language = "en-US", waiting = true } = {}) {
   const restore = installDom(language);
   const el = new Element("div");
+  // The card's element is the page's, as the shell's `#card` is.
+  document.body.append(el);
   const calls = [];
   const handle = planQuestionCard({
     el,
@@ -229,8 +235,9 @@ test("one question: a pill and the question, borderless rows with label and desc
   assert.equal(options[1].getAttribute("role"), "option");
   assert.equal(options[1].getAttribute("aria-selected"), "false");
   assert.equal(options[1].querySelector(".num").textContent, "2");
-  assert.match(cssRule(".num"), /width:\s*20px/);
-  assert.match(cssRule(".num"), /font-weight:\s*500/);
+  assert.match(cssRule(".num"), /width:\s*14px/);
+  assert.match(cssRule(".num"), /font-family:\s*var\(--font-mono\)/);
+  assert.doesNotMatch(cssRule(".num"), /font-weight/);
   // The label and its description are one line of inline text in the same box, not a stacked pair.
   const [label, description] = options[1].querySelector(".text").childNodes;
   assert.equal(label.textContent, "On disk");
@@ -238,21 +245,23 @@ test("one question: a pill and the question, borderless rows with label and desc
   assert.equal(label.parentNode, description.parentNode);
   assert.doesNotMatch(cssRule(".text"), /display:\s*(flex|grid)/);
   assert.doesNotMatch(cssRule(".description"), /display:\s*block/);
-  assert.match(cssRule(".description"), /margin-left:\s*8px/);
+  assert.match(cssRule(".description"), /margin-left:\s*6px/);
   assert.match(cssRule(".description"), /color:\s*var\(--text-muted\)/);
-  assert.match(cssRule(".label"), /font-weight:\s*500/);
+  // Nothing in the card is bold: like the todo panel, it tells its rows apart by colour.
+  assert.doesNotMatch(cssRule(".label"), /font-weight/);
   // The rows are borderless: hover and focus tint them, a pick selects them.
   const option = cssRule(".option");
   assert.match(option, /display:\s*flex/);
-  assert.match(option, /gap:\s*12px/);
-  assert.match(option, /border-radius:\s*12px/);
-  assert.match(option, /padding:\s*8px 12px/);
+  assert.match(option, /gap:\s*7px/);
+  assert.match(option, /border-radius:\s*6px/);
+  assert.match(option, /padding:\s*4px 8px/);
   assert.match(option, /border:\s*none/);
   assert.match(cssRule(".option:focus"), /background:\s*var\(--bg-hover\)/);
   assert.match(cssRule(".option:hover"), /background:\s*var\(--bg-hover\)/);
   // The own answer: the last row, numbered N+1, with a one-line textarea that grows.
   const field = input(el);
   assert.ok(field, "the own-answer box is in the list from the start");
+  assert.equal(field.style.height, "21px", "sized on the first frame, measured once it is in the page");
   assert.equal(focusables(el)[3], field);
   assert.equal(field.getAttribute("rows"), "1");
   assert.equal(field.getAttribute("maxlength"), "2000");
@@ -267,8 +276,8 @@ test("one question: a pill and the question, borderless rows with label and desc
   assert.match(box, /resize:\s*none/);
   assert.match(box, /padding:\s*0/);
   assert.match(box, /font:\s*inherit/);
-  assert.match(box, /font-weight:\s*500/);
-  assert.match(box, /max-height:\s*(5lh|105px)/);
+  assert.doesNotMatch(box, /font-weight/);
+  assert.match(box, /max-height:\s*(5lh|90px)/);
   // The footer: the keys on the left, Dismiss and a Submit that waits for an answer on the right.
   assert.equal(el.querySelector(".hint").textContent, "Use Tab / ↑↓ to choose, Enter or Space to confirm");
   assert.ok(el.querySelector(".hint svg"), "the ⓘ is drawn, not typed");
@@ -278,24 +287,31 @@ test("one question: a pill and the question, borderless rows with label and desc
   assert.equal(submit.textContent, "Submit");
   assert.equal(submit.disabled, true);
   const button = cssRule(".button");
-  assert.match(button, /height:\s*32px/);
-  assert.match(button, /padding:\s*0 12px/);
-  assert.match(button, /border-radius:\s*8px/);
+  assert.match(button, /height:\s*28px/);
+  assert.match(button, /padding:\s*0 10px/);
+  assert.match(button, /border-radius:\s*6px/);
   assert.match(cssRule(".button.primary"), /background:\s*var\(--accent\)/);
   assert.match(cssRule(".button.primary"), /color:\s*var\(--accent-contrast\)/);
   assert.match(cssRule(".button:disabled"), /opacity:\s*0?\.5/);
-  // The container: ZCode's box, 14px, on the app's variables.
+  // The container: the todo panel's box and type scale (12px on an 18px line, a 7px radius, flat),
+  // on the app's variables.
   const ask = cssRule(".ask");
-  assert.match(ask, /border-radius:\s*16px/);
+  assert.match(ask, /border-radius:\s*7px/);
   assert.match(ask, /background:\s*var\(--bg-panel\)/);
-  assert.match(ask, /padding:\s*12px/);
-  assert.match(ask, /gap:\s*12px/);
+  assert.match(ask, /padding:\s*8px 10px/);
+  assert.match(ask, /gap:\s*8px/);
   assert.match(ask, /flex-direction:\s*column/);
   assert.match(ask, /max-height:\s*42rem/);
-  assert.match(ask, /font-size:\s*14px/);
+  assert.doesNotMatch(ask, /box-shadow/);
+  // The scale sits on the shell's `#card`, so the states without the box are set in it too.
+  const root = cssRule("#card");
+  assert.match(root, /font-size:\s*12px/);
+  assert.match(root, /line-height:\s*18px/);
   assert.match(cssRule(".pill"), /border-radius:\s*999px/);
   assert.match(cssRule(".pill"), /max-width:\s*160px/);
-  assert.match(cssRule(".question"), /line-height:\s*24px/);
+  assert.match(cssRule(".pill"), /font-size:\s*11px/);
+  assert.match(cssRule(".pill"), /vertical-align:\s*middle/);
+  assert.match(cssRule(".question"), /line-height:\s*18px/);
   assert.match(cssRule(".body"), /overflow-y:\s*auto/);
   assert.match(cssRule(".choices"), /gap:\s*4px/);
   assert.deepEqual(calls, []);
@@ -308,7 +324,7 @@ test("single select: a click marks its row selected and lights Submit; Submit se
   assert.equal(rows(el)[0].getAttribute("aria-selected"), "false");
   assert.match(cssRule('.option[aria-selected="true"]'), /background:\s*var\(--bg-selected\)/);
   assert.match(cssRule('.option[aria-selected="true"] .num'), /color:\s*var\(--text\)/);
-  assert.match(cssRule(".num"), /color:\s*var\(--text-dim\)/);
+  assert.match(cssRule(".num"), /color:\s*var\(--text-muted\)/);
   assert.equal(primary(el).textContent, "Submit");
   assert.equal(primary(el).disabled, false);
   assert.deepEqual(calls, [], "a pick is not the reply: Submit is");
@@ -367,7 +383,8 @@ test("two questions: a pager, Continue once the current question is answered, Su
   assert.equal(count(el), "1 / 2");
   assert.equal(nav(el)[0].disabled, true, "no question before the first");
   assert.equal(nav(el)[1].disabled, false);
-  assert.match(cssRule(".count"), /min-width:\s*40px/);
+  assert.match(cssRule(".count"), /min-width:\s*32px/);
+  assert.match(cssRule(".count"), /font-family:\s*var\(--font-mono\)/);
   assert.match(cssRule(".count"), /tabular-nums/);
   assert.match(cssRule(".count"), /color:\s*var\(--text-dim\)/);
   assert.match(cssRule(".nav"), /border:\s*none/);
@@ -430,8 +447,8 @@ test("a multi-select question: checkbox rows that a click, Space or Enter toggle
   assert.deepEqual(options.map((row) => row.getAttribute("role")), ["checkbox", "checkbox", "checkbox"]);
   assert.equal(options[0].querySelector(".num"), null, "the number gives way to a checkbox");
   assert.equal(options[0].querySelector(".mark").textContent, "");
-  assert.match(cssRule(".mark"), /width:\s*16px/);
-  assert.match(cssRule(".mark"), /height:\s*16px/);
+  assert.match(cssRule(".mark"), /width:\s*14px/);
+  assert.match(cssRule(".mark"), /height:\s*14px/);
   assert.match(cssRule(".mark"), /border-radius:\s*4px/);
   assert.match(cssRule(".mark"), /border:\s*1px solid var\(--border\)/);
   assert.match(cssRule('.option[aria-checked="true"] .mark'), /background:\s*var\(--accent\)/);
@@ -543,6 +560,13 @@ test("done: a read-only summary in either tool's answer shape, a dismissal, an e
   assert.deepEqual(summary.querySelectorAll("dd").map((dd) => dd.textContent), ["On disk", "100 MB, “soft limit”"]);
   assert.equal(focusables(el).length, 0, "nothing left to answer");
   assert.equal(el.querySelectorAll("button").length, 0);
+  // Back in the transcript the card has no box of its own; its marks are the todo panel's monospaced
+  // ones, and its text is not bold.
+  assert.match(cssRule(".summary summary .state"), /font-family:\s*var\(--font-mono\)/);
+  assert.doesNotMatch(cssRule(".summary summary .state"), /font-weight/);
+  assert.doesNotMatch(cssRule(".declined .state"), /font-weight/);
+  assert.match(cssRule(".summary summary b"), /font-weight:\s*400/);
+  assert.doesNotMatch(cssRule(".pending dt"), /font-weight/);
 
   // plan_mode_question settles with pi-plan-mode's answerFor instead.
   handle.update({ ...settled, tool: tool("done", { cancelled: false, questions: QUESTIONS, answers: [

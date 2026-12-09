@@ -6,7 +6,9 @@
 //
 // The layout is ZCode's elicitation dialog: the question's header as a pill beside the question
 // and a pager when there is more than one question, borderless rows with the person's own answer
-// as the last one, and a footer with Dismiss and Continue / Submit.
+// as the last one, and a footer with Dismiss and Continue / Submit. Its type scale is the todo
+// panel's (components/TodoPanel.tsx), which sits above the same composer: 12px text on an 18px
+// line, a 7px radius, a flat box, and monospaced marks.
 
 /** What both tools ask: plan_mode_question's `id` and ask_user's `multiSelect` are the extras either may carry. */
 type QuestionOption = { label: string; description?: string };
@@ -35,62 +37,65 @@ type Card = {
 
 // The frame is as tall as its card (lib/web-card-shell.ts measures it; the page caps it at 720px),
 // so a viewport unit in here would feed back into the card's own height: the cap is in rem only.
+// The scale sits on the shell's `#card` (the page's own element, sized at 13px there), so the
+// states without the box — the summary, a declined or a pending list — are set in it as well.
 const CSS = `
-.ask { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; max-height: 42rem; padding: 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-panel); box-shadow: 0 1px 2px rgb(0 0 0 / .05); font-size: 14px; }
+#card { font-size: 12px; line-height: 18px; }
+.ask { display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; max-height: 42rem; padding: 8px 10px; overflow: hidden; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-panel); }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex: none; }
-.title { flex: 1; min-width: 0; line-height: 24px; }
-.pill { display: inline-block; box-sizing: border-box; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: baseline; margin-right: 8px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--bg) 20%, transparent); line-height: 22px; font-weight: 500; }
-@supports not (color: color-mix(in srgb, red, red)) { .pill { background: var(--bg-hover); } }
-.question { line-height: 24px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.pager { display: flex; align-items: center; gap: 2px; flex: none; }
-.nav { appearance: none; width: 28px; height: 28px; padding: 0; border: none; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.title { flex: 1; min-width: 0; line-height: 18px; }
+.pill { display: inline-block; box-sizing: border-box; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; margin-right: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+.question { line-height: 18px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pager { display: flex; align-items: center; gap: 2px; flex: none; margin: -3px 0; }
+.nav { appearance: none; width: 24px; height: 24px; padding: 0; border: none; border-radius: 6px; background: transparent; color: var(--text); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; }
 .nav:hover:not(:disabled) { background: var(--bg-hover); }
 .nav:disabled { opacity: 0.4; cursor: default; }
 .nav:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.count { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.count { min-width: 32px; text-align: center; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-dim); }
 .body { flex: 1 1 auto; min-height: 0; overflow-y: auto; animation: enter 160ms ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(3px); } }
 .options, .choices { display: grid; gap: 4px; }
-.option { appearance: none; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 12px; border: none; border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; transition: background 150ms ease; }
+.option { appearance: none; display: flex; align-items: center; gap: 7px; width: 100%; box-sizing: border-box; margin: 0; padding: 4px 8px; border: none; border-radius: 6px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; transition: background 150ms ease; }
 .option:hover, .option:focus, .option.custom:focus-within:not(.filled) { background: var(--bg-hover); }
 .option:focus { outline: none; }
 .option[aria-selected="true"]:focus, .option[aria-checked="true"]:focus { box-shadow: inset 0 0 0 1px var(--accent); }
 .option[aria-selected="true"], .option[aria-checked="true"], .option.filled { background: var(--bg-selected); }
-.num { flex: none; width: 20px; line-height: 21px; font-weight: 500; color: var(--text-dim); }
+.num { flex: none; width: 14px; font-family: var(--font-mono); line-height: 18px; color: var(--text-muted); }
 .option[aria-selected="true"] .num, .option.filled .num { color: var(--text); }
-.mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; box-sizing: border-box; margin: 0 2px; border: 1px solid var(--border); border-radius: 4px; font-size: 11px; line-height: 1; }
+.mark { flex: none; display: grid; place-items: center; width: 14px; height: 14px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 4px; font-size: 10px; line-height: 1; }
 .option[aria-checked="true"] .mark { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
 .text { display: block; flex: 1; min-width: 0; }
-.label { font-weight: 500; color: var(--text); }
-.description { margin-left: 8px; color: var(--text-muted); }
+.label { color: var(--text); }
+.description { margin-left: 6px; color: var(--text-muted); }
 .option.custom { align-items: flex-start; cursor: text; }
-.input { display: block; flex: 1; min-width: 0; margin: 0; padding: 0; border: none; background: transparent; color: var(--text); font: inherit; font-weight: 500; line-height: 21px; resize: none; outline: none; overflow-y: auto; max-height: 105px; }
+.input { display: block; flex: 1; min-width: 0; margin: 0; padding: 0; border: none; background: transparent; color: var(--text); font: inherit; line-height: 18px; resize: none; outline: none; overflow-y: auto; max-height: 90px; }
 @supports (height: 5lh) { .input { max-height: 5lh; } }
 .input::placeholder { color: var(--text-dim); }
-.foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 4px; flex: none; }
-.hint { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 2px; flex: none; }
+.hint { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--text-muted); }
 .hint svg { flex: none; }
 .actions { display: flex; align-items: center; gap: 8px; flex: none; }
-.button { appearance: none; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; white-space: nowrap; cursor: pointer; transition: background 150ms ease, opacity 150ms ease; }
+.button { appearance: none; height: 28px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; white-space: nowrap; cursor: pointer; transition: background 150ms ease, opacity 150ms ease; }
 .button:hover:not(:disabled) { background: var(--bg-hover); }
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
 .button.primary:hover:not(:disabled) { background: var(--accent-hover, var(--accent)); }
 .button:disabled { opacity: 0.5; cursor: not-allowed; }
-@media (hover: none) { .hint { display: none; } }
+/* A finger needs more row than a pointer does: the touch layout keeps the rows and buttons tall. */
+@media (hover: none) { .hint { display: none; } .option { padding-top: 8px; padding-bottom: 8px; } .button { height: 32px; } }
 .pending { margin: 0; }
-.pending dt { color: var(--text); font-weight: 500; }
-.pending dd { margin: 2px 0 8px; color: var(--text-muted); }
+.pending dt { color: var(--text); }
+.pending dd { margin: 1px 0 6px; color: var(--text-muted); }
 .pending dd.answered { color: var(--text); }
 .summary summary { cursor: pointer; color: var(--text-muted); list-style: none; display: flex; gap: 8px; align-items: baseline; }
 .summary summary::-webkit-details-marker { display: none; }
-.summary summary .state { flex: none; color: var(--success, var(--accent)); font-weight: 600; }
+.summary summary .state { flex: none; font-family: var(--font-mono); color: var(--success, var(--accent)); }
 .summary .answers { min-width: 0; }
-.summary summary b { color: var(--text); font-weight: 500; }
+.summary summary b { color: var(--text); font-weight: 400; }
 .summary dl { margin: 8px 0 0; padding-left: 10px; border-left: 2px solid var(--border); animation: enter 160ms ease-out; }
-.summary dt { color: var(--text-muted); font-size: 12px; }
+.summary dt { color: var(--text-muted); font-size: 11px; }
 .summary dd { margin: 0 0 6px; }
 .declined { display: flex; gap: 8px; color: var(--text-muted); }
-.declined .state { color: var(--text-dim); font-weight: 600; }
+.declined .state { font-family: var(--font-mono); color: var(--text-dim); }
 .muted { color: var(--text-muted); }
 @media (prefers-reduced-motion: reduce) { .ask *, .summary * { animation: none !important; transition: none !important; } }
 `;
@@ -145,8 +150,8 @@ function infoIcon(): SVGElement {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("width", "16");
-  svg.setAttribute("height", "16");
+  svg.setAttribute("width", "13");
+  svg.setAttribute("height", "13");
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
   svg.setAttribute("stroke-width", "1.5");
@@ -441,8 +446,10 @@ export default function planQuestionCard(initial: Card) {
       grow(input);
     };
     sync();
-    grow(input);
     card.el.replaceChildren(root);
+    // Measured once the box is in the document: a detached element has no height to measure, and
+    // the first frame is the only one that sizes an untouched box.
+    grow(input);
     if (focusTarget === "primary") root.querySelector<HTMLElement>(".foot .primary")?.focus();
     else if (focusTarget !== null) root.querySelector<HTMLElement>(`[data-index="${focusTarget}"]`)?.focus();
     focusTarget = null;
