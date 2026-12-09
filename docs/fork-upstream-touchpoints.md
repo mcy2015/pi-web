@@ -56,6 +56,8 @@ Phase 2c (the `plan-question` named inline extension takes `plan_mode_question` 
 | `docs/adr/0008-web-plugins.md` | the Status section's amendments (after "Amended 2026-12-01"); point 11 after point 10 | "Amended 2026-12-08 (fork)": pi-web's own folder-less extensions — a built-in and a named inline one — keep their cards in `public/web-cards/<name>/`, resolved from the package root (`webCardRoot`) | 9 | done (T3' 2026-12-08) |
 | **Untouched**: `lib/types.ts`, `lib/extension-ui-host.ts`, `lib/agent-session-wrapper.ts`, `components/ChatWindow.tsx` (back at the upstream baseline since the Phase 2b revert), `hooks/*`, `package.json` (`files` already ships `public/`), `lib/extension-ui-host.ts`'s request body (the card is served through the ADR 0008 `webCard` field the host already sets on a claim) | | | | |
 
+Phase 2d (2026-12-09, `ask_user` on every execution mode and the card in ZCode's elicitation layout, `docs/plans/pi-web-phase2d-ask-user.plan.zh-CN.md`): **no new upstream touch** — the second tool is registered inside the existing `lib/harness/plan-question-extension.ts`, the `ask` mode's tool list grows inside `lib/harness/execution-mode-state.ts`, and the card is fork-local under `public/`. The Phase 2c rows above are unchanged.
+
 ## Touches moved or added by the v0.21.0 sync
 
 Upstream v0.21.0 moved code the fork had touched into new files; git does not follow copies, so those fork changes were replayed by hand (`git merge-file <upstream's new file> <base source> <fork source>`) and each now counts as a touch of the new file. Line numbers are as of the merge commit; re-locate by the summary.

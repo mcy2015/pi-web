@@ -76,4 +76,8 @@
 |---|---|---|
 | 2026-12-09 | ZCode 4.2.0 asar 逆向（`ElicitationDialog` 结构 + 令牌）；用户拍板 ①②③ | ✅ |
 | 2026-12-09 | v5 落盘 | ✅ |
-| — | 派 W1 T1 ∥ T2 | ⏳ |
+| 2026-12-09 | **W1 T1 `fbd806ee`**：`ask_user`（与 pi-ask-user 机械 diff 零差异，去 preview；⑮ 运行时加载 examples 对照）+ `plan-question-answers.ts`（answers.ts 逐字副本）+ `mapCardAnswers` 改 `Answer[]` + TUI fallback 换回多选版 + prefer 加 pi-ask-user 分支 + `ask` 档加 `ask_user`；扩展 27 条 + state 10 条 | ✅ |
+| 2026-12-09 | **T1b `ae281902`**（主会话）：`nextToolPin` 兼容 Phase 2d 之前的旧 ask 档 pin（4 个工具）切出时仍释放；plan 档不放宽 | ✅ |
+| 2026-12-09 | **W1 T2 `9159dcfd`**：card 537 行 ZCode 布局重写（pill / 分页器 / 无边框行 / 末行输入 / Dismiss·Continue·Submit / 多选 checkbox / 键盘）+ 24 条测试。engineer 烧完 60 回合前已提交，无报告 | ✅ |
+| 2026-12-09 | **T4 手测（主会话）**：`npm test` 全量 **4637 / 4635 pass / 0 fail / 2 skipped**；dev server + 真实 glm-5.4 会话 + playwright 五条路径——① default 档 `ask_user` 2 题（单选 + 多选，分页器 `‹ 1 / 2 ›`，Continue → Submit）→ `details.answers = [{selected:["Concise"]},{selected:["Tests","Docs"]}]`，content `The user answered:\n- … → Concise\n- … → Tests; Docs`；② 多选 3 选项选 2 → `selected` 按 options 顺序；③ 自定义 "  Zephyr  " → trim → `other: "Zephyr"`，`(own words) "Zephyr"`；④ Dismiss → `answers: null` + `DECLINED`；⑤ plan 档 `plan_mode_question` 回归 → `answerFor` 形状不变。截图 `/tmp/ask-ask-1-open.png`（与 ZCode 截图并排：pill / 分页器 / 无边框行 / 末行输入 / footer 一致；差异只剩 pi-web 工具卡标题栏与位置——`PluginToolCard`，另议） | ✅ |
+| 2026-12-09 | T3 文档：harness.md / AGENTS.md / touchpoints（本行所在文件 §7） | ✅ |
