@@ -318,6 +318,24 @@ export const ChatMinimap = memo(function ChatMinimap({
     return () => el.removeEventListener("scroll", syncSize);
   }, [scrollContainer, syncSize]);
 
+  // The rail floats over the list and sits outside it, over ancestors that clip
+  // without scrolling, so a wheel over it would scroll nothing: the list scrolls
+  // instead, as a strip's does (hooks/useHorizontalStrip.ts). React's onWheel is
+  // passive, so the listener is the browser's own.
+  useEffect(() => {
+    const rail = containerRef.current;
+    const list = scrollContainer.current;
+    if (!visible || !rail || !list) return;
+    const onWheel = (event: WheelEvent) => {
+      // A pinch on a trackpad is the browser's zoom.
+      if (event.ctrlKey) return;
+      event.preventDefault();
+      list.scrollTop += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientHeight : 1);
+    };
+    rail.addEventListener("wheel", onWheel, { passive: false });
+    return () => rail.removeEventListener("wheel", onWheel);
+  }, [visible, scrollContainer]);
+
   useEffect(() => {
     const el = scrollContainer.current;
     if (!el) return;
