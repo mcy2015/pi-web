@@ -5,6 +5,7 @@ export const zhCNLocale: LocalePlugin = {
   id: "zh-CN",
   label: "简体中文",
   messages: {
+    "harness.webCardDock.asking": "正在询问",
     "harness.files.confirmClose": "关闭此文件？未保存的修改将丢失。",
     "harness.files.confirmDone": "退出编辑模式？未保存的修改将丢失。",
     "harness.files.done": "完成",

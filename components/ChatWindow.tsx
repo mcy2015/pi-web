@@ -48,6 +48,7 @@ import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-images";
 import { TodoPanel } from "./TodoPanel";
+import { WebCardDockTarget } from "./WebCardDock"; // fork: plan-question (dock)
 import { PlanPanel } from "./PlanPanel"; // fork: plan-panel
 import { useExecutionMode } from "@/hooks/useExecutionMode"; // fork: execution-mode
 import { DirectoryPicker } from "./DirectoryPicker";
@@ -1542,6 +1543,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           </div>
         )}
         <TodoPanel snapshot={todoSnapshot} />
+        <WebCardDockTarget /> {/* fork: plan-question (dock): a waiting question card floats here */}
         <PlanPanel sessionId={session?.id} onOpenFile={onOpenFile} refreshKey={messages.length} cwd={messageCwd} /> {/* fork: plan-panel */}
         {chatInputElement}
         <ExtensionStatusBar

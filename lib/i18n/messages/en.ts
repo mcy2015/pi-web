@@ -5,6 +5,7 @@ import type { LocalePlugin } from "../types";
  * missing here fails `tsc`, and every other locale must have exactly these keys.
  */
 export const enMessages = {
+  "harness.webCardDock.asking": "Asking a question",
   // ---- fork: the messages of the fork's own features (kept ahead of upstream's) ----
   "harness.files.confirmClose": "Close this file? Unsaved changes will be lost.",
   "harness.files.confirmDone": "Leave edit mode? Unsaved changes will be lost.",

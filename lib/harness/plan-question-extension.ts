@@ -402,11 +402,17 @@ export function createPlanQuestionExtension(): InlineExtension {
         + "between approaches with real trade-offs, or a preference only the user can state. Give each question 2 to "
         + "4 concrete options with a short description of what each implies. "
         + "The user can always answer in their own words instead. "
-        + "Do not use it for facts you can find out yourself, or to ask permission for routine steps.",
+        + "Do not use it for facts you can find out yourself, or to ask permission for routine steps. "
+        // Pi Web's own sentence (the rest is examples/pi-ask-user's): a person who says 向我提问 wants the
+        // card, not the question in prose — GLM answered in prose without it.
+        + "Whenever the person asks you to ask them something (\u201c向我提问\u201d, \u201c问我几个问题\u201d, \"ask me\"), use this tool "
+        + "rather than writing the question in plain text, and do not restate the questions in prose around the call.",
       promptSnippet: "Ask the user multiple-choice questions when a request is ambiguous and the choice is theirs",
       promptGuidelines: [
         "Use ask_user instead of guessing when a request is ambiguous and the answer changes what you do; ask related questions together in one call.",
         "Use ask_user only for decisions that are the user's to make, not for facts you can find out with your other tools.",
+        // Pi Web's own (the first two are examples/pi-ask-user's).
+        "When the person asks you to ask them a question, call ask_user; never put the questions in plain text instead or repeat them around the call.",
       ],
       parameters: ASK_USER_PARAMS,
 

@@ -34,6 +34,7 @@ import { parseSkillExpansion, skillExpansionToCommand } from "@/lib/slash-displa
 import { CODEMODE_TOOL_NAME, codemodeCalls, codemodeScript, codemodeScriptPreview, stripCodemodeHeader } from "@/lib/codemode-view";
 import { CodemodeCallList } from "./CodemodeToolView";
 import { PluginToolCard } from "./PluginToolCard";
+import { WebCardDock } from "./WebCardDock"; // fork: plan-question (dock)
 import { useWebCardForCall } from "./web-card-context";
 import type { WebCardTool } from "@/lib/web-card-shell";
 import { toolFieldsOfInput, toolInputPreview, type ToolField } from "@/lib/tool-fields";
@@ -1405,6 +1406,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
       {/* ── A web plugin's card: shown expanded, and always while it waits on an answer ── */}
       {showWebCard && (expanded || webCard.requestId !== null) && (
         <div style={{ borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)", background: "var(--bg)" }}>
+          <WebCardDock active={webCard.requestId !== null} toolName={webCardTool.name}>{/* fork: plan-question (dock) */}
           <PluginToolCard
             sessionId={webCard.sessionId}
             cwd={webCard.cwd}
@@ -1414,6 +1416,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             onFallBack={webCard.fallBack}
             onFailed={onWebCardFailed}
           />
+          </WebCardDock>
         </div>
       )}
 
