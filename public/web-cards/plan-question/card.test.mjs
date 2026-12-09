@@ -288,3 +288,22 @@ test("the wording follows the browser's language", (t) => {
   assert.equal(el.querySelector(".editor .button.primary").textContent, "发送");
   assert.equal(el.querySelector(".bar .hint").textContent, "Ctrl+↵ 发送 · Esc 返回", "the test's browser is not a Mac");
 });
+
+// args.questions missing or not a list never throws: the model's call is schema-checked, but a
+// card must not be the thing that breaks on a bad one. One test per shape (each mounts its own DOM).
+for (const [label, questions] of [["null", null], ["a string", "not an array"], ["a number", 42], ["an object", { questions: [] }]]) {
+  test(`no questions in the tool call (${label}): the card says so and answers nothing`, (t) => {
+    const { el, calls } = mount(t, { questions });
+    assert.equal(el.textContent, "No questions.");
+    assert.equal(el.querySelectorAll("button").length, 0);
+    assert.deepEqual(calls, [], "neither done nor cancel is called");
+  });
+}
+
+test("a list with malformed entries keeps the well-formed ones and degrades the rest; nothing throws", (t) => {
+  // A null entry is dropped; an entry without options still offers its Other row.
+  const { el, calls } = mount(t, { questions: [null, { id: "x" }, QUESTIONS[0]] });
+  assert.equal(el.querySelectorAll(".tab").length, 2, "two questions keep their tabs: the null entry is gone");
+  assert.equal(options(el).length, 1, "the entry without options offers its Other row only");
+  assert.deepEqual(calls, []);
+});

@@ -13,9 +13,9 @@ Amended 2026-12-01: a command's `custom()` can claim a card too, and choose to
 float like the extension panel or stay in a right-panel tab (see "A command's
 card", implemented).
 
-Amended 2026-12-08 (fork): a built-in extension's cards live in
-`public/web-cards/<name>/`, resolved from the package root (`webCardRoot`), so a
-`builtin:` extension can offer a card too (point 11, implemented).
+Amended 2026-12-08 (fork): pi-web's own folder-less extensions — a built-in and a named
+inline one — keep their cards in `public/web-cards/<name>/`, resolved from the package root
+(`webCardRoot`), so `builtin:<name>` and `<inline:<name>>` can offer a card (point 11, implemented).
 
 ## Context
 
@@ -245,10 +245,10 @@ Amended 2026-12-08 (fork): a built-in extension's cards live in
     Input events keep `source: "rpc"`: that field says where the text came from,
     not what can be drawn.
 
-11. **A built-in extension's cards live in `public/web-cards/<name>/`.** (Fork.)
-    A `builtin:<name>` tool has no package or folder, so `webCardRoot` resolves its
-    `entry` against that directory under pi-web's package root, as point 3's other
-    roots do; an inline extension still has none.
+11. **pi-web's own folder-less extensions keep their cards in `public/web-cards/<name>/`.** (Fork.)
+    A `builtin:<name>` or named `<inline:<name>>` tool has no package or folder, so `webCardRoot`
+    resolves its `entry` against that directory under pi-web's package root, as point 3's
+    other roots do; an unnamed inline extension still has none.
 
 ## The example: `pi-ask-user`
 

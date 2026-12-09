@@ -28,6 +28,7 @@ import {
   preferPiWebSubagentExtension,
 } from "./subagent-extension";
 import { preferPiWebTodoExtension } from "./todo-extension";
+import { createPlanQuestionExtension } from "./harness/plan-question-extension"; // fork: plan-question
 import { preferPiWebPlanQuestionExtension } from "./harness/plan-question-prefer"; // fork: plan-question
 import {
   listSubagentProfiles,
@@ -917,6 +918,7 @@ export async function startRpcSession(
               ...(builtins?.extensions ?? []),
               createReadOnlyMcpPolicyExtension(),
               createExecutionModeGateExtension(), // fork: execution-mode
+              createPlanQuestionExtension(), // fork: plan-question
               ...(sideChatTools
                 ? [createSideChatToolPolicyExtension(resolveShellTools(
                     sideExecutableToolNames(pinnedToolNames, sideSystemMessages),

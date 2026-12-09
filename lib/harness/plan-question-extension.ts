@@ -10,11 +10,21 @@
 // copies of its 0.59.2 (dist/chunks/chunk-MJV6WNHK.ts, "src/question-tool.ts"), which the unit
 // test pins — against the installed package when there is one.
 
-import { defineTool, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { defineTool, type ExtensionFactory, type InlineExtension } from "@earendil-works/pi-coding-agent";
 import { WEB_CARD_CHANNEL, WEB_CLAIM_CHANNEL } from "../web-plugins";
 import { PlanQuestionQuestionnaire } from "./plan-question-questionnaire";
 
 export const PLAN_MODE_QUESTION_TOOL_NAME = "plan_mode_question";
+
+/**
+ * The extension's name among the session's inline extensions, and the path pi gives it
+ * (`<inline:<name>>`, `resource-loader.js` loadExtensionFactories). An inline extension that is
+ * not marked `replaceable` is left alone by pi's `omitReplacedExtensions`, which drops a
+ * replaceable one — a `builtin()` — sharing a tool name with a package; so the tool is taken
+ * over from here, not from a built-in.
+ */
+export const PLAN_QUESTION_INLINE_NAME = "plan-question";
+export const PLAN_QUESTION_INLINE_PATH = `<inline:${PLAN_QUESTION_INLINE_NAME}>`;
 
 /** The built-in's card module, relative to `public/web-cards/plan-question/` (ADR 0008). */
 export const PLAN_QUESTION_CARD_ENTRY = "./card.ts";
@@ -276,29 +286,31 @@ export function mapCardAnswers(questions: PlanQuestion[], value: PlanQuestionCar
 /**
  * Whether the branch's newest `plan-mode-state` entry has Plan mode on. The package checks its
  * own state's `enabled` flag and nothing else, so this reads that flag and nothing else: the
- * five statuses derivePlanState() tells the Plan panel are for display, not for admission.
+ * five statuses derivePlanState() tells the Plan panel are for display, not for admission. The
+ * newest entry is the one that counts even when its data is not a record, as the package's
+ * restore reads a malformed entry as off.
  */
 export function planModeEnabled(entries: readonly unknown[]): boolean {
   for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index] as { type?: unknown; customType?: unknown; data?: { enabled?: unknown } } | undefined;
-    if (entry?.type === "custom" && entry.customType === "plan-mode-state" && typeof entry.data?.enabled === "boolean") {
-      return entry.data.enabled;
-    }
+    const entry = entries[index] as { type?: unknown; customType?: unknown; data?: unknown } | undefined;
+    if (entry?.type !== "custom" || entry.customType !== "plan-mode-state") continue;
+    const data = entry.data;
+    return typeof data === "object" && data !== null && (data as { enabled?: unknown }).enabled === true;
   }
   return false;
 }
 
 /**
- * The `builtin:plan-question` extension's code, wrapped by builtin("plan-question", …) in
- * lib/builtin-extensions.ts as the CLI's built-ins are. Registers `plan_mode_question` with
- * pi-plan-mode's name, description, schema and result shapes; the order of its checks is the
- * package's too (Plan mode off comes first, then the parameters, then the UI), so the model
- * reads the same reply whatever went wrong. In place of pi-tui-kit's questionnaire the tool
- * opens a `ctx.ui.custom` request that Pi Web's card claims (ADR 0008), and the TUI
- * questionnaire answers when the card cannot load.
+ * The `plan-question` inline extension: named, so pi lists it as `<inline:plan-question>` and
+ * preferPiWebPlanQuestionExtension (lib/harness/plan-question-prefer.ts) can find it. It
+ * registers `plan_mode_question` with pi-plan-mode's name, description, schema and result
+ * shapes; the order of its checks is the package's too (Plan mode off comes first, then the
+ * parameters, then the UI), so the model reads the same reply whatever went wrong. In place of
+ * pi-tui-kit's questionnaire the tool opens a `ctx.ui.custom` request that Pi Web's card
+ * claims (ADR 0008), and the TUI questionnaire answers when the card cannot load.
  */
-export function createPlanQuestionExtension(): ExtensionFactory {
-  return (pi) => {
+export function createPlanQuestionExtension(): InlineExtension {
+  const factory: ExtensionFactory = (pi) => {
     pi.registerTool(defineTool({
       name: PLAN_MODE_QUESTION_TOOL_NAME,
       label: "Plan question",
@@ -351,4 +363,5 @@ export function createPlanQuestionExtension(): ExtensionFactory {
     // Pi Web: draw plan_mode_question's calls with this card, resolved inside public/web-cards/plan-question/.
     pi.events.emit(WEB_CARD_CHANNEL, { tool: PLAN_MODE_QUESTION_TOOL_NAME, entry: PLAN_QUESTION_CARD_ENTRY });
   };
+  return { name: PLAN_QUESTION_INLINE_NAME, factory };
 }

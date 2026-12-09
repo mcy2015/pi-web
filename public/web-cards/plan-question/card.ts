@@ -137,7 +137,9 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 function questionsOf(card: Card): Question[] {
   const details = card.tool.result?.details as Details | undefined;
   const questions = details?.questions ?? card.tool.args?.questions;
-  return Array.isArray(questions) ? questions : [];
+  // A list with malformed entries keeps the well-formed ones; the model's call is
+  // schema-checked, but the card is not the thing that breaks on a bad one.
+  return Array.isArray(questions) ? questions.filter((question) => question && typeof question === "object") : [];
 }
 
 /** The options a question offers; a malformed list reads as none. */
@@ -146,12 +148,12 @@ function optionsOf(question: Question): QuestionOption[] {
 }
 
 function headerOf(question: Question, i: number): string {
-  const header = typeof question.header === "string" ? question.header.trim() : "";
+  const header = typeof question?.header === "string" ? question.header.trim() : "";
   return header || TEXT.questionN(i + 1);
 }
 
 function textOf(question: Question): string {
-  return typeof question.question === "string" ? question.question : "";
+  return typeof question?.question === "string" ? question.question : "";
 }
 
 export default function planQuestionCard(initial: Card) {
