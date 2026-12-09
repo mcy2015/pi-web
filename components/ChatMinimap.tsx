@@ -13,7 +13,7 @@ interface Props {
   scrollContainer: RefObject<HTMLDivElement | null>;
   messageRefs: RefObject<(HTMLDivElement | null)[]>;
   onRevealHistory: () => void;
-  /** Turns of the branch the server has not sent yet: the card counts them (#791). */
+  /** Turns of the branch the server has not sent yet: the card counts them (#791). Replies on show above the page's first anchor belong to a turn that is one of them. */
   turnsBefore: number;
   /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups and reads refs as it renders. */
   turnAnchors: readonly boolean[];
@@ -32,13 +32,15 @@ const PREVIEW_HIDE_DELAY = 250;
 /** The card's top edge sits this far above the tick it previews. */
 const CARD_TICK_OFFSET = 3;
 
-interface AssistantPreview {
+export interface AssistantPreview {
   text: string;
   element: HTMLDivElement | null;
 }
 
-interface TurnInfo {
-  userMessage: UserMessage | CustomMessage;
+export interface TurnInfo {
+  /** The message that opened the turn; null for a turn whose opening message is on the page
+   *  above the messages on show, whose replies the chat shows as its leading segment. */
+  userMessage: UserMessage | CustomMessage | null;
   assistantPreviews: AssistantPreview[];
   scrollTop: number | null;
   /** Tool calls issued anywhere in this turn's assistant replies. */
@@ -117,6 +119,82 @@ function getAssistantAnswerPreview(message: AgentMessage | Partial<AgentMessage>
   return markdown ? previewText(markdown) : "";
 }
 
+/** A turn that opens where its first shown reply is: one a hidden message opened, or one whose
+ *  opening message is on the page above the messages on show. */
+function opensAtItsReply(turn: TurnInfo): boolean {
+  return turn.userMessage === null || isHiddenCustomMessage(turn.userMessage);
+}
+
+/**
+ * The turns in the messages on show, one per tick, in the chat's order: an anchor opens one,
+ * and the replies after it, up to the next anchor, are its own. ChatWindow gives a scroll ref to
+ * each shown anchor and each reply (`hasTurnRef`), in this order: `elements`. A turn's place in
+ * the list is its anchor's top, less the list's top, plus the list's scroll.
+ *
+ * The replies above the page's first anchor belong to a turn the page above opened — the chat
+ * shows them as its leading segment — and make the first turn, with `userMessage` null, when the
+ * server counts turns above the page (`turnsBefore`, #791): that turn is one of them. With the
+ * whole branch on show there is no page above to open such a turn, and the replies before the
+ * first anchor are skipped.
+ */
+export function measureTurns(options: {
+  messages: readonly (AgentMessage | Partial<AgentMessage>)[];
+  turnAnchors: readonly boolean[];
+  turnsBefore: number;
+  elements: readonly (HTMLDivElement | null)[];
+  containerTop: number;
+  scrollTop: number;
+}): TurnInfo[] {
+  const { messages, turnAnchors, turnsBefore, elements, containerTop, scrollTop } = options;
+  const topInList = (element: HTMLDivElement) => element.getBoundingClientRect().top - containerTop + scrollTop;
+  const turns: TurnInfo[] = [];
+  let refIndex = 0;
+  let currentTurn: TurnInfo | null = null;
+  for (const [messageIdx, message] of messages.entries()) {
+    // The streaming reply, past `messages`, is never an anchor.
+    const isAnchor = turnAnchors[messageIdx] === true;
+    if (!isAnchor && message.role !== "assistant") continue;
+    // A hidden anchor renders nothing and has no ref.
+    let element: HTMLDivElement | null = null;
+    if (hasTurnRef(message, isAnchor)) {
+      element = elements[refIndex] ?? null;
+      refIndex += 1;
+    }
+
+    if (isAnchor) {
+      currentTurn = {
+        userMessage: message as UserMessage | CustomMessage,
+        assistantPreviews: [],
+        scrollTop: element ? topInList(element) : null,
+        toolCount: 0,
+      };
+      turns.push(currentTurn);
+      continue;
+    }
+
+    if (!currentTurn) {
+      if (turnsBefore === 0) continue;
+      currentTurn = { userMessage: null, assistantPreviews: [], scrollTop: element ? topInList(element) : null, toolCount: 0 };
+      turns.push(currentTurn);
+    }
+    if (currentTurn.scrollTop === null && element && opensAtItsReply(currentTurn)) {
+      currentTurn.scrollTop = topInList(element);
+    }
+    currentTurn.toolCount += countToolCalls(message);
+    const text = getAssistantAnswerPreview(message);
+    if (text) currentTurn.assistantPreviews.push({ text, element });
+  }
+  return turns;
+}
+
+/**
+ * The turns above the first tick, as its card counts them: a turn from the page above is one
+ * of the server's `turnsBefore`, so above it there is one turn fewer — never below zero.
+ */
+export function turnsAbove(first: TurnInfo | undefined, turnsBefore: number): number {
+  return first?.userMessage === null ? Math.max(0, turnsBefore - 1) : turnsBefore;
+}
+
 function createTurnNodes(turns: TurnInfo[]): NodeInfo[] {
   return turns.map((turn, index) => ({ targetTurn: turn, index }));
 }
@@ -171,6 +249,8 @@ export const ChatMinimap = memo(function ChatMinimap({
   messagesRef.current = messages;
   const turnAnchorsRef = useRef(turnAnchors);
   turnAnchorsRef.current = turnAnchors;
+  const turnsBeforeRef = useRef(turnsBefore);
+  turnsBeforeRef.current = turnsBefore;
 
   const layout = layoutTicks(allNodes.length, railHeight);
   layoutRef.current = layout;
@@ -191,56 +271,16 @@ export const ChatMinimap = memo(function ChatMinimap({
       const scrollEl = scrollContainer.current;
       if (!scrollEl) return;
 
-      const refs = messageRefs.current;
-      const containerRect = scrollEl.getBoundingClientRect();
-      const turns: TurnInfo[] = [];
-      let refIndex = 0;
-      let currentTurn: TurnInfo | null = null;
-
+      const containerTop = scrollEl.getBoundingClientRect().top;
       const streamingMessage = getStreamingMessage();
-      const allMessages: (AgentMessage | Partial<AgentMessage>)[] = streamingMessage
-        ? [...messagesRef.current, streamingMessage]
-        : messagesRef.current;
-      for (const [messageIdx, message] of allMessages.entries()) {
-        // The streaming reply, past `messages`, is never an anchor.
-        const isAnchor = turnAnchorsRef.current[messageIdx] === true;
-        if (!isAnchor && message.role !== "assistant") continue;
-        // ChatWindow's refs, in the same order: a hidden anchor renders nothing and has none.
-        let element: HTMLDivElement | null = null;
-        if (hasTurnRef(message, isAnchor)) {
-          element = refs?.[refIndex] ?? null;
-          refIndex++;
-        }
-
-        if (isAnchor) {
-          currentTurn = null;
-          const elementRect = element?.getBoundingClientRect();
-          currentTurn = {
-            userMessage: message as UserMessage | CustomMessage,
-            assistantPreviews: [],
-            scrollTop: elementRect
-              ? elementRect.top - containerRect.top + scrollEl.scrollTop
-              : null,
-            toolCount: 0,
-          };
-          turns.push(currentTurn);
-          continue;
-        }
-
-        if (!currentTurn) continue;
-        // A turn a hidden message opened starts where its first reply shows.
-        if (currentTurn.scrollTop === null && element && isHiddenCustomMessage(currentTurn.userMessage)) {
-          currentTurn.scrollTop = element.getBoundingClientRect().top - containerRect.top + scrollEl.scrollTop;
-        }
-        currentTurn.toolCount += countToolCalls(message);
-        const text = getAssistantAnswerPreview(message);
-        if (text) {
-          currentTurn.assistantPreviews.push({
-            text,
-            element,
-          });
-        }
-      }
+      const turns = measureTurns({
+        messages: streamingMessage ? [...messagesRef.current, streamingMessage] : messagesRef.current,
+        turnAnchors: turnAnchorsRef.current,
+        turnsBefore: turnsBeforeRef.current,
+        elements: messageRefs.current ?? [],
+        containerTop,
+        scrollTop: scrollEl.scrollTop,
+      });
 
       const nextNodes = createTurnNodes(turns);
       allNodesRef.current = nextNodes;
@@ -258,7 +298,7 @@ export const ChatMinimap = memo(function ChatMinimap({
         if (pendingNavigation.target === "assistant") {
           const assistantRect = assistant?.element?.getBoundingClientRect();
           targetTop = assistantRect
-            ? assistantRect.top - containerRect.top + scrollEl.scrollTop
+            ? assistantRect.top - containerTop + scrollEl.scrollTop
             : null;
         }
         if (targetTop === null) return;
@@ -441,6 +481,10 @@ export const ChatMinimap = memo(function ChatMinimap({
   if (!visible) return null;
 
   const { top: stripTop, pitch } = layout;
+  // The first tick's card counts the turns above it; a turn from the page above (no prompt) is
+  // one of the server's turnsBefore, so above it there is one fewer — none left, when only its
+  // own start is still to load.
+  const earlier = turnsAbove(allNodes[0]?.targetTurn, turnsBefore);
 
   return (
     <div
@@ -501,7 +545,7 @@ export const ChatMinimap = memo(function ChatMinimap({
               // The chat's top sentinel pages the older history in.
               onClick={() => scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" })}
             >
-              {t("chatMinimap.earlierTurns", { count: turnsBefore })}
+              {earlier > 0 ? t("chatMinimap.earlierTurns", { count: earlier }) : t("chatMinimap.unloadedTurnStart")}
             </button>
           )}
           <button
@@ -511,9 +555,11 @@ export const ChatMinimap = memo(function ChatMinimap({
             onClick={() => scrollToNode(nearestNode, "smooth")}
           >
             <span className={styles.titleText}>
-              {isHiddenCustomMessage(nearestNode.targetTurn.userMessage)
-                ? t("chatMinimap.extensionTurn", { type: (nearestNode.targetTurn.userMessage as CustomMessage).customType })
-                : getUserPreview(nearestNode.targetTurn.userMessage)}
+              {nearestNode.targetTurn.userMessage === null
+                ? t("chatMinimap.unloadedTurn")
+                : isHiddenCustomMessage(nearestNode.targetTurn.userMessage)
+                  ? t("chatMinimap.extensionTurn", { type: (nearestNode.targetTurn.userMessage as CustomMessage).customType })
+                  : getUserPreview(nearestNode.targetTurn.userMessage)}
             </span>
           </button>
           {(() => {

@@ -1335,6 +1335,8 @@ export const koLocale: LocalePlugin = {
     "chatMinimap.toolCalls": "도구 호출 {count}회",
     "chatMinimap.extensionTurn": "익스텐션({type})에서 시작된 턴",
     "chatMinimap.noAssistantText": "아직 어시스턴트 답변이 없습니다",
+  "chatMinimap.unloadedTurn": "이전 턴 · 시작 부분은 아직 불러오지 않음",
+  "chatMinimap.unloadedTurnStart": "이 턴의 시작 부분이 아직 불러오지 않았습니다 · 클릭해 불러오기",
     "i18n.close": "닫기",
     "i18n.copy": "복사",
     "i18n.copied": "복사됨",

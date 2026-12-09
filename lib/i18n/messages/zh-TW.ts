@@ -1327,6 +1327,8 @@ export const zhTWLocale: LocalePlugin = {
     "chatMinimap.toolCalls": "本輪 {count} 次工具呼叫",
     "chatMinimap.extensionTurn": "由擴充功能發起（{type}）",
     "chatMinimap.noAssistantText": "暫無助手正文",
+    "chatMinimap.unloadedTurn": "更早的一輪 · 開頭尚未載入",
+    "chatMinimap.unloadedTurnStart": "這一輪的開頭還沒載入，點擊載入",
     "i18n.close": "關閉",
     "i18n.copy": "複製",
     "i18n.copied": "已複製",

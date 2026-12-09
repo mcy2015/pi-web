@@ -1335,6 +1335,8 @@ export const enMessages = {
   "chatMinimap.toolCalls": "Tool calls this turn: {count}",
   "chatMinimap.extensionTurn": "Started by an extension ({type})",
   "chatMinimap.noAssistantText": "No assistant reply yet",
+  "chatMinimap.unloadedTurn": "An earlier turn · its start is not loaded yet",
+  "chatMinimap.unloadedTurnStart": "The start of this turn is not loaded yet. Click to load",
   "i18n.close": "Close",
   "i18n.copy": "Copy",
   "i18n.copied": "Copied",
