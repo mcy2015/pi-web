@@ -1946,7 +1946,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         border: 0,
         background: "transparent",
         padding: compact ? 0 : "0 16px 8px",
-        paddingRight: compact ? 0 : isMobile ? 16 : 52, // desktop: 16px base + 36px for ChatMinimap alignment
+        // fork: chat-column — upstream pads 36px more on the right for its right-hand minimap; the fork's rail floats on the left (ChatWindow), so the composer's column takes the chat's centre as it is.
         opacity: builtinCommandPending ? 0.5 : 1,
         transition: "opacity 0.15s",
       }}

@@ -1,11 +1,15 @@
 /* The rail is a ruler down the chat's left edge: one 2px tick per turn, 10px
    apart, centred in the chat's height. Hovering lengthens the tick under the
    pointer and its neighbours and opens one card beside it. The sizes and
-   shades are measured off ZCode's rail (8/15/21/24px wide; #c4c4c4 to #171717). */
+   shades are measured off ZCode's rail (8/15/21/24px wide; #c4c4c4 to #171717).
+   It floats over the transcript's row — absolute there, as wide as the inline
+   MINIMAP_RAIL_WIDTH — and takes no flex space: the list's column pads around
+   it instead, so the column does not move when the rail shows or hides. */
 .rail {
-  position: relative;
-  flex-shrink: 0;
-  width: 40px;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
   cursor: pointer;
   user-select: none;
 }

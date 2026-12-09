@@ -52,7 +52,7 @@ import { WebCardDockTarget } from "./WebCardDock"; // fork: plan-question (dock)
 import { PlanPanel } from "./PlanPanel"; // fork: plan-panel
 import { useExecutionMode } from "@/hooks/useExecutionMode"; // fork: execution-mode
 import { DirectoryPicker } from "./DirectoryPicker";
-import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
+import { ChatMinimap, MINIMAP_RAIL_WIDTH, useMessageRefs } from "./ChatMinimap"; // fork: chat-column
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
@@ -1169,10 +1169,16 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           // so it shows its scrollbar instead of hiding it (#788).
           // A stable gutter keeps the centred column from shifting when a short
           // session grows past one screen.
-          className="scrollbar-subtle min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-gutter:stable]"
-          style={{ visibility: pendingScrollRestore ? "hidden" : undefined }}
+          className="scrollbar-subtle min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4"
+          style={{
+            // fork: chat-column — the gutter on both edges, so the scrollbar leans the column
+            // neither way (upstream sets it with a Tailwind class, on one edge).
+            scrollbarGutter: "stable both-edges",
+            visibility: pendingScrollRestore ? "hidden" : undefined,
+          }}
         >
-          <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
+          {/* fork: chat-column — The minimap rail floats over this edge and takes no space of its own (components/ChatMinimap.tsx): the column keeps clear of it, and of as much again on the right, so it sits on the chat's centre — with the todo and plan panels and the composer below it — whether or not the rail shows. A phone has no rail. */}
+          <div style={{ minWidth: 0, padding: `0 ${isMobile ? CHAT_COLUMN_PADDING : CHAT_COLUMN_PADDING + MINIMAP_RAIL_WIDTH}px` }}>
             <div ref={messageContentRef} style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
             {(() => {
               let lastUserIdx = -1;
@@ -1524,7 +1530,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             .new-session-context in app/globals.css; the side padding and
             width are inline here). */}
         {isEmptyNew && (
-          <div className="new-session-hero" style={{ paddingLeft: 16, paddingRight: isMobile ? 16 : 52 }}>
+          <div className="new-session-hero" style={{
+            // fork: chat-column — upstream pads 52px on the right for its right-hand minimap.
+            padding: "0 16px",
+          }}>
             <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
               <div className="new-session-brand">
                 <Image src="/icons/apple-touch-icon.png" width={40} height={40} alt="" priority className="new-session-logo" />

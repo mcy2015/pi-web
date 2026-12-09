@@ -19,6 +19,11 @@ interface Props {
   turnAnchors: readonly boolean[];
 }
 
+/** The rail's width. The rail floats over the transcript's left edge and takes no space of its
+ * own: ChatWindow pads the transcript's column clear of it, and as much again on the right, so
+ * the column stays on the chat's centre whether or not the rail shows. */
+export const MINIMAP_RAIL_WIDTH = 40;
+
 // The rail is a ruler: one tick per turn, this far apart, the whole row of
 // them centred in the chat's height (shrunk to fit when there are many).
 const TICK_PITCH = 10;
@@ -441,6 +446,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     <div
       ref={containerRef}
       className={styles.rail}
+      style={{ width: MINIMAP_RAIL_WIDTH }}
       onMouseDown={handleMouseDown}
       onMouseEnter={showPreview}
       onMouseLeave={schedulePreviewHide}

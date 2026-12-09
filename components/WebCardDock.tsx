@@ -3,7 +3,6 @@
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
-import { useIsMobile } from "@/hooks/useIsMobile";
 
 export const WEB_CARD_DOCK_ID = "pi-web-web-card-dock";
 
@@ -16,16 +15,14 @@ export const WEB_CARD_DOCK_COLUMN = "[data-web-card-dock-column]";
  * a card inside the transcript's tool card, under a tool header, is where the eye is not.
  */
 export function WebCardDockTarget() {
-  const isMobile = useIsMobile();
   return (
     <div
       id={WEB_CARD_DOCK_ID}
       style={{
         flexShrink: 0,
+        // The composer's own gutters (ChatInput's fieldset), so the card's column lines up with
+        // the composer below it: on the chat's centre, both edges alike.
         padding: "0 16px 8px",
-        // The composer's own gutters (ChatInput's fieldset): desktop keeps 36px more on the
-        // right for the chat minimap, so the card's column lines up with the composer below it.
-        paddingRight: isMobile ? 16 : 52,
       }}
     >
       <div style={{ maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }} data-web-card-dock-column />
