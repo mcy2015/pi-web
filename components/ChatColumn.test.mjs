@@ -107,6 +107,28 @@ test("the rail floats over the list and is as wide as the one constant", () => {
   assert.match(minimap, /className=\{styles\.rail\}\s+style=\{\{ width: MINIMAP_RAIL_WIDTH \}\}/);
 });
 
+test("the notices' box and the scroll-to-bottom button's box span the transcript's row whole", () => {
+  // The list's column centres in the transcript's row (margin: 0 auto), whose scrollbar takes a
+  // gutter on both edges alike, so the row's centre is the column's. Both layers float over that
+  // row, the button centred in its box and each notice at its right end: their box must be the
+  // row whole. Upstream keeps 36px off the row's right edge for its right-hand minimap, which set
+  // the notices and the button 18px left of the column (56px: 28px) — the one thing off it.
+  const objects = styleObjects(chatWindow);
+  const notices = objects.find((object) => /top: 12,\s*bottom: 12,/.test(object.text));
+  assert.ok(notices, "the notices' box");
+  assert.match(notices.tag, /^<div\s+$/, "the notices' box is the bare div before the list");
+  assert.match(notices.text, /position: "absolute"/);
+  assert.match(notices.text, /left: 0,\s*(?:\/\/[^\n]*\n\s*)*right: 0,/);
+  const button = objects.find((object) => /bottom: "100%"/.test(object.text));
+  assert.ok(button, "the scroll-to-bottom button's box");
+  assert.match(button.text, /position: "absolute"/);
+  assert.match(button.text, /left: 0,\s*(?:\/\/[^\n]*\n\s*)*right: 0,/);
+  for (const [name, box] of [["notices", notices], ["button", button]]) {
+    assert.doesNotMatch(box.text, /right: isMobile|CHAT_RIGHT_GUTTER|MINIMAP_RAIL_WIDTH|CHAT_COLUMN_PADDING \+/, `${name}: no room kept on one side`);
+  }
+  assert.doesNotMatch(chatWindow, /CHAT_RIGHT_GUTTER/);
+});
+
 test("the composer, the dock, the todo and plan panels and the hero leave as much room on the left as on the right", () => {
   // Each block: its source, the tag its box is known by, and how many style objects sit between
   // the box and its column.

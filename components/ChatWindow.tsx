@@ -156,8 +156,6 @@ interface Props {
   /** Keeps the completion sound's audio running until the returned release is called. */
   holdAudio?: () => () => void;
 }
-/** The notices and the scroll-to-bottom button keep this far from the chat's right edge, where the message list's scrollbar sits. */
-const CHAT_RIGHT_GUTTER = 36;
 const CHAT_COLUMN_PADDING = 16;
 
 // One update check per page. Every fresh composer mounts the header again
@@ -1125,7 +1123,10 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
             top: 12,
             bottom: 12,
             left: 0,
-            right: isMobile ? 0 : CHAT_RIGHT_GUTTER,
+            // fork: chat-column — the whole row, as the list's column centres in it (the scrollbar's
+            // gutter is taken on both edges, so nothing leans it): a room kept on one side only
+            // would set the notices off the column by half of it.
+            right: 0,
             zIndex: 40,
             display: "flex",
             // Toasts live in the top-right corner
@@ -1503,7 +1504,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
               position: "absolute",
               bottom: "100%",
               left: 0,
-              right: isMobile ? 0 : CHAT_RIGHT_GUTTER,
+              // fork: chat-column — the whole row, so the button centres where the list's column does.
+              right: 0,
               display: "flex",
               justifyContent: "center",
               paddingBottom: 10,
