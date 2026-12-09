@@ -1,4 +1,4 @@
-// plan_mode_question's web card for Pi Web (ADR 0008): the built-in plan-question extension's.
+// plan_mode_question's web card for Pi Web (ADR 0008): the plan-question inline extension's (lib/harness/plan-question-extension.ts).
 // It runs in a sandboxed frame with no network, as one self-contained module: no imports, so
 // the shapes lib/harness/plan-question-extension.ts and pi-plan-mode share are copied here.
 // Erasable TypeScript only, and nothing newer than old Safari (16.2) parses.
