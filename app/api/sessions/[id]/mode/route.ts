@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, httpErrorStatus } from "@/lib/errors";
 import { parseExecutionMode } from "@/lib/harness/execution-mode-state";
 import { getSessionExecutionMode, setRpcSessionExecutionMode } from "@/lib/harness/execution-mode-service";
 
@@ -41,8 +41,8 @@ export async function PUT(
     const data = await setRpcSessionExecutionMode(id, mode);
     return NextResponse.json({ success: true, data });
   } catch (error) {
-    // Read by its field: the service's "Session not found" carries status 404.
-    const status = (error as { status?: number })?.status;
-    return NextResponse.json({ error: errorMessage(error) }, { status: status === 404 ? status : 500 });
+    // A refusal's own status: the service's "Session not found" is 404, and the tool pin the
+    // mode applies refuses a running session with 409 (setRpcSessionTools) — not a 500.
+    return NextResponse.json({ error: errorMessage(error) }, { status: httpErrorStatus(error) });
   }
 }
