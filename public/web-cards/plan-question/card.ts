@@ -1,19 +1,24 @@
-// plan_mode_question's web card for Pi Web (ADR 0008): the plan-question inline extension's (lib/harness/plan-question-extension.ts).
-// It runs in a sandboxed frame with no network, as one self-contained module: no imports, so
-// the shapes lib/harness/plan-question-extension.ts and pi-plan-mode share are copied here.
-// Erasable TypeScript only, and nothing newer than old Safari (16.2) parses.
+// The web card of plan_mode_question and ask_user for Pi Web (ADR 0008): the plan-question inline
+// extension's (lib/harness/plan-question-extension.ts). It runs in a sandboxed frame with no
+// network, as one self-contained module: no imports, so the shapes the extension and
+// examples/pi-ask-user share are copied here. Erasable TypeScript only, and nothing newer than
+// old Safari (16.2) parses.
+//
+// The layout is ZCode's elicitation dialog: the question's header as a pill beside the question
+// and a pager when there is more than one question, borderless rows with the person's own answer
+// as the last one, and a footer with Dismiss and Continue / Submit.
 
-/** pi-plan-mode's schema: 1–3 questions, each with 2–4 options that each describe themselves. */
-type QuestionOption = { label: string; description: string };
-type Question = { id: string; header: string; question: string; options: QuestionOption[] };
+/** What both tools ask: plan_mode_question's `id` and ask_user's `multiSelect` are the extras either may carry. */
+type QuestionOption = { label: string; description?: string };
+type Question = { question: string; header?: string; options: QuestionOption[]; multiSelect?: boolean };
 /**
- * What this card answers with, one per question: a preset option by its 0-based index, or the
- * person's own text. `done(undefined)` cancels.
+ * What this card answers with, one per question: the option labels picked, in their options'
+ * order, and the person's own words. `cancel()` declines the whole set.
  */
-type Answer = { questionId: string; optionIndex?: number; text?: string };
-/** An answered question as pi-plan-mode's `details.answers` lists it (its index is 1-based). */
+type Answer = { selected: string[]; other?: string };
+/** An answered question as pi-plan-mode's `details.answers` lists it (its index is 1-based), for the summary. */
 type Given = { questionId: string; answer: string; wasCustom: boolean; optionIndex?: number };
-type Details = { cancelled?: boolean; reason?: string; questions?: Question[]; answers?: Given[] | null };
+type Details = { cancelled?: boolean; reason?: string; questions?: Question[]; answers?: Answer[] | Given[] | null };
 
 type Card = {
   el: HTMLElement;
@@ -28,45 +33,51 @@ type Card = {
   cancel(): boolean;
 };
 
-// The app's --font-mono names web fonts the frame cannot load, and falls through to a
-// proportional CJK font before any monospace one: the system's own monospace fonts come first.
+// The frame is as tall as its card (lib/web-card-shell.ts measures it; the page caps it at 720px),
+// so a viewport unit in here would feed back into the card's own height: the cap is in rem only.
 const CSS = `
-:root { --card-mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", var(--font-mono); }
-.ask { display: flex; flex-direction: column; gap: 10px; }
-.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
-.tab { font: inherit; font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); background: none; color: var(--text-muted); cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
-.tab:hover { color: var(--text); }
-.tab[aria-selected="true"] { border-color: var(--accent); color: var(--text); background: var(--bg-selected); }
-.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.tab .tick { color: var(--success, var(--accent)); margin-left: 4px; }
-.stage { display: flex; flex-direction: column; gap: 8px; animation: enter 160ms ease-out; }
+.ask { display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; max-height: 42rem; padding: 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-panel); box-shadow: 0 1px 2px rgb(0 0 0 / .05); font-size: 14px; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex: none; }
+.title { flex: 1; min-width: 0; line-height: 24px; }
+.pill { display: inline-block; box-sizing: border-box; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: baseline; margin-right: 8px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--bg) 20%, transparent); line-height: 22px; font-weight: 500; }
+@supports not (color: color-mix(in srgb, red, red)) { .pill { background: var(--bg-hover); } }
+.question { line-height: 24px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pager { display: flex; align-items: center; gap: 2px; flex: none; }
+.nav { appearance: none; width: 28px; height: 28px; padding: 0; border: none; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.nav:hover:not(:disabled) { background: var(--bg-hover); }
+.nav:disabled { opacity: 0.4; cursor: default; }
+.nav:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.count { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.body { flex: 1 1 auto; min-height: 0; overflow-y: auto; animation: enter 160ms ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(3px); } }
-.heading { display: grid; gap: 3px; }
-.header { color: var(--accent, var(--text-muted)); font-size: 11px; font-weight: 650; overflow-wrap: anywhere; }
-.question { margin: 0; color: var(--text); font-size: 14px; font-weight: 650; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.options { display: grid; gap: 8px; }
-.option { display: block; width: 100%; box-sizing: border-box; text-align: left; font: inherit; font-size: 13px; color: var(--text); padding: 9px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-panel); cursor: pointer; overflow-wrap: anywhere; scroll-margin: 14px; transition: background 140ms ease, border-color 140ms ease; }
-.option:hover:not(:disabled) { background: var(--bg-hover); }
-.option:focus-visible, .editor textarea:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.option[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel)); }
-.option[aria-checked="true"] .label::after { content: " ✓"; color: var(--success, var(--accent)); }
-.label { display: block; font-weight: 600; }
-.description { display: block; margin-top: 2px; color: var(--text-muted); }
-.option.other .label { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.editor { display: grid; gap: 8px; }
-.editor textarea { display: block; width: 100%; min-height: 120px; max-height: 40vh; box-sizing: border-box; padding: 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-panel); color: var(--text); font: inherit; font-size: 13px; line-height: 1.55; font-family: var(--card-mono); outline: none; resize: vertical; }
-.row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-.length { flex: 1; min-width: 0; font-size: 11px; color: var(--text-dim); overflow-wrap: anywhere; }
-.bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.hint { color: var(--text-dim); font-size: 11px; margin-right: auto; }
-.button { font: inherit; font-size: 12px; padding: 5px 14px; border-radius: 8px; border: 1px solid var(--border); background: none; color: var(--text); cursor: pointer; transition: background 140ms ease, opacity 140ms ease; }
+.options, .choices { display: grid; gap: 4px; }
+.option { appearance: none; display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin: 0; padding: 8px 12px; border: none; border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; transition: background 150ms ease; }
+.option:hover, .option:focus, .option.custom:focus-within:not(.filled) { background: var(--bg-hover); }
+.option:focus { outline: none; }
+.option[aria-selected="true"], .option[aria-checked="true"], .option.filled { background: var(--bg-selected); }
+.num { flex: none; width: 20px; line-height: 21px; font-weight: 500; color: var(--text-dim); }
+.option[aria-selected="true"] .num, .option.filled .num { color: var(--text); }
+.mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; box-sizing: border-box; margin: 0 2px; border: 1px solid var(--border); border-radius: 4px; font-size: 11px; line-height: 1; }
+.option[aria-checked="true"] .mark { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.text { display: block; flex: 1; min-width: 0; }
+.label { font-weight: 500; color: var(--text); }
+.description { margin-left: 8px; color: var(--text-muted); }
+.option.custom { align-items: flex-start; cursor: text; }
+.input { display: block; flex: 1; min-width: 0; margin: 0; padding: 0; border: none; background: transparent; color: var(--text); font: inherit; font-weight: 500; line-height: 21px; resize: none; outline: none; overflow-y: auto; max-height: 105px; }
+@supports (height: 5lh) { .input { max-height: 5lh; } }
+.input::placeholder { color: var(--text-dim); }
+.foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 4px; flex: none; }
+.hint { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
+.hint svg { flex: none; }
+.actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.button { appearance: none; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; white-space: nowrap; cursor: pointer; transition: background 150ms ease, opacity 150ms ease; }
 .button:hover:not(:disabled) { background: var(--bg-hover); }
-.button.primary { padding: 6px 10px; border-radius: 6px; background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
 .button.primary:hover:not(:disabled) { background: var(--accent-hover, var(--accent)); }
 .button:disabled { opacity: 0.5; cursor: not-allowed; }
-@media (hover: none) { .hint { display: none; } .bar .button { flex: 1; padding: 8px 14px; } }
+@media (hover: none) { .hint { display: none; } }
 .pending { margin: 0; }
-.pending dt { color: var(--text); font-weight: 600; }
+.pending dt { color: var(--text); font-weight: 500; }
 .pending dd { margin: 2px 0 8px; color: var(--text-muted); }
 .pending dd.answered { color: var(--text); }
 .summary summary { cursor: pointer; color: var(--text-muted); list-style: none; display: flex; gap: 8px; align-items: baseline; }
@@ -87,51 +98,69 @@ const CSS = `
 let TEXT = wording();
 function wording() {
   const zh = typeof navigator !== "undefined" && String(navigator.language).toLowerCase().startsWith("zh");
-  const enterWith = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? "⌘↵" : "Ctrl+↵";
   return zh ? {
-  questionN: (n: number) => `问题 ${n}`,
-  other: "其他…",
-  answerLabel: "你的回答",
-  answerPlaceholder: "写下你的回答",
-  back: "返回",
-  send: "发送",
-  cancel: "取消",
-  lengthHint: (n: number) => `已输入 ${n} 字，过长可能被拒绝`,
-  hint: "1–9 选择 · Esc 取消",
-  hintMany: "1–9 选择 · ←→ 切换问题 · Esc 取消",
-  hintEditor: `${enterWith} 发送 · Esc 返回`,
-  noQuestions: "没有问题。",
-  failed: "问题没能提出。",
-  declined: "已取消",
-  inactive: "当时未开启计划模式。",
-} : {
-  questionN: (n: number) => `Q${n}`,
-  other: "Other…",
-  answerLabel: "Your answer",
-  answerPlaceholder: "Type your answer",
-  back: "Back",
-  send: "Send",
-  cancel: "Cancel",
-  lengthHint: (n: number) => `${n} characters — the tool may refuse very long answers`,
-  hint: "1–9 pick · Esc cancel",
-  hintMany: "1–9 pick · ←→ questions · Esc cancel",
-  hintEditor: `${enterWith} send · Esc back`,
-  noQuestions: "No questions.",
-  failed: "The questions could not be asked.",
-  declined: "Declined",
-  inactive: "Plan mode was not on.",
-};
+    questionN: (n: number) => `问题 ${n}`,
+    custom: "自定义回答",
+    answerPlaceholder: "输入你的回答...",
+    hint: "使用 Tab / 上下键选择，回车或空格选中",
+    dismiss: "忽略",
+    next: "继续",
+    submit: "提交",
+    previous: "上一题",
+    nextQuestion: "下一题",
+    noQuestions: "没有问题。",
+    failed: "问题没能提出。",
+    declined: "已拒绝",
+    inactive: "当时未开启计划模式。",
+  } : {
+    questionN: (n: number) => `Q${n}`,
+    custom: "Custom answer",
+    answerPlaceholder: "Enter your answer...",
+    hint: "Use Tab / ↑↓ to choose, Enter or Space to confirm",
+    dismiss: "Dismiss",
+    next: "Continue",
+    submit: "Submit",
+    previous: "Previous",
+    nextQuestion: "Next",
+    noQuestions: "No questions.",
+    failed: "The questions could not be asked.",
+    declined: "Declined",
+    inactive: "Plan mode was not on.",
+  };
 }
 
-/** Past this many characters the editor shows a length hint. */
-const LENGTH_HINT_AFTER = 3600;
-const MAX_ANSWER_LENGTH = 20000;
+/** ask_user's cap on a custom answer; pi-plan-mode's is longer, so this one pleases both. */
+const MAX_OTHER_CHARS = 2000;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/** The ⓘ before the keyboard hint, drawn rather than typed: no font's fallback glyph. */
+function infoIcon(): SVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const circle = document.createElementNS(ns, "circle");
+  circle.setAttribute("cx", "8");
+  circle.setAttribute("cy", "8");
+  circle.setAttribute("r", "6.25");
+  const stem = document.createElementNS(ns, "path");
+  stem.setAttribute("d", "M8 7.5v3.5");
+  const dot = document.createElementNS(ns, "path");
+  dot.setAttribute("d", "M8 5.2v.1");
+  svg.append(circle, stem, dot);
+  return svg;
 }
 
 function questionsOf(card: Card): Question[] {
@@ -147,6 +176,10 @@ function optionsOf(question: Question): QuestionOption[] {
   return Array.isArray(question?.options) ? question.options.filter((option) => option && typeof option.label === "string") : [];
 }
 
+function isMulti(question: Question): boolean {
+  return question?.multiSelect === true;
+}
+
 function headerOf(question: Question, i: number): string {
   const header = typeof question?.header === "string" ? question.header.trim() : "";
   return header || TEXT.questionN(i + 1);
@@ -156,19 +189,32 @@ function textOf(question: Question): string {
   return typeof question?.question === "string" ? question.question : "";
 }
 
+/** An answer as the summary and the pending list show it: pi-ask-user's `Answer`, or pi-plan-mode's `answerFor`. */
+function answerText(value: unknown): string {
+  if (!value || typeof value !== "object") return "—";
+  const answer = value as { answer?: unknown; selected?: unknown; other?: unknown };
+  if (typeof answer.answer === "string") return answer.answer;
+  const parts = Array.isArray(answer.selected) ? answer.selected.filter((label): label is string => typeof label === "string") : [];
+  if (typeof answer.other === "string" && answer.other.trim()) parts.push(`“${answer.other.trim()}”`);
+  return parts.join(", ") || "—";
+}
+
+/** A textarea as tall as its text, up to its max-height, past which it scrolls. */
+function grow(input: HTMLTextAreaElement) {
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight}px`;
+}
+
 export default function planQuestionCard(initial: Card) {
   TEXT = wording();
   let card = initial;
   let questions: Question[] = [];
-  // Each question's answer so far: a preset option's index, or the person's own text once sent.
-  let result: (Answer | undefined)[] = [];
-  // The Other editor's draft per question, kept while the person goes back to the options.
-  let drafts: string[] = [];
+  // Each question's picked option labels, in their options' order, and the draft of the person's own answer.
+  let picked: string[][] = [];
+  let other: string[] = [];
   let tab = 0;
-  // The current question shows its Other editor instead of its options.
-  let editing = false;
-  // What to focus after a render: an option button by its index, the editor, or nothing.
-  let focusTarget: number | "editor" | null = null;
+  // What to focus after a render: a row by its data-index, the primary button, or nothing.
+  let focusTarget: number | "primary" | null = null;
   // Kept across updates, which redraw the card: an expanded summary stays expanded.
   let summaryOpen = false;
   // The question last drawn, so a redraw of the same one does not ease in again.
@@ -181,70 +227,55 @@ export default function planQuestionCard(initial: Card) {
   function reset(next: Card) {
     card = next;
     questions = questionsOf(card);
-    result = questions.map(() => undefined);
-    drafts = questions.map(() => "");
+    picked = questions.map(() => []);
+    other = questions.map(() => "");
     tab = 0;
-    editing = false;
     shownTab = -1;
   }
   reset(card);
 
-  const answered = (i: number) => result[i] !== undefined;
-  const complete = () => result.every((answer) => answer !== undefined);
+  const multi = (i: number) => isMulti(questions[i]);
+  const last = () => tab === questions.length - 1;
+  const answered = (i: number) => picked[i].length > 0 || other[i].trim() !== "";
+  const complete = () => questions.every((_, i) => answered(i));
+  const answers = (): Answer[] => questions.map((_, i) => {
+    const text = other[i].trim();
+    return text ? { selected: picked[i].slice(), other: text } : { selected: picked[i].slice() };
+  });
 
   function submit() {
-    if (complete()) card.done(questions.map((_, i) => result[i] as Answer));
+    if (complete()) card.done(answers());
   }
 
-  /** After an answer: the first question still open, or the answers once none is. */
-  function advance() {
-    const next = result.findIndex((answer) => answer === undefined);
-    if (next < 0) return submit();
-    tab = next;
-    editing = false;
+  /** To another question; its first row (its own-answer box when it offers no option) is focused after the redraw. */
+  function go(i: number) {
+    tab = Math.max(0, Math.min(questions.length - 1, i));
     focusTarget = 0;
     render();
   }
 
-  function pick(index: number) {
-    result[tab] = { questionId: questions[tab].id, optionIndex: index };
-    drafts[tab] = "";
-    editing = false;
-    advance();
-  }
-
-  function sendDraft() {
-    const text = drafts[tab].trim();
-    if (!text) return;
-    result[tab] = { questionId: questions[tab].id, text };
-    editing = false;
-    advance();
-  }
-
-  function startEditing() {
-    editing = true;
-    focusTarget = "editor";
+  /**
+   * A preset option chosen. By click or Space it is picked and the question stays for Continue;
+   * by Enter (or a digit) a single pick also turns to the next question. A multi-select toggles.
+   */
+  function pick(index: number, moveOn: boolean) {
+    const question = questions[tab];
+    const label = optionsOf(question)[index].label;
+    if (multi(tab)) {
+      const at = picked[tab].indexOf(label);
+      if (at >= 0) picked[tab].splice(at, 1);
+      else picked[tab] = optionsOf(question).map((option) => option.label).filter((l) => l === label || picked[tab].includes(l));
+      focusTarget = index;
+      render();
+      return;
+    }
+    picked[tab] = [label];
+    other[tab] = "";
+    if (moveOn && !last()) {
+      tab += 1;
+      focusTarget = 0;
+    } else focusTarget = index;
     render();
-  }
-
-  function backToOptions() {
-    editing = false;
-    focusTarget = optionsOf(questions[tab]).length;
-    render();
-  }
-
-  function switchTab(i: number) {
-    tab = i;
-    editing = false;
-    focusTarget = 0;
-    render();
-  }
-
-  /** The answer a question has so far, as text: for the summary lines and the pending list. */
-  function answerText(i: number): string | undefined {
-    const answer = result[i];
-    if (!answer) return undefined;
-    return answer.text ?? optionsOf(questions[i])[answer.optionIndex ?? -1]?.label;
   }
 
   function renderSummary() {
@@ -257,7 +288,7 @@ export default function planQuestionCard(initial: Card) {
     }
     const given = Array.isArray(details?.answers) ? details.answers : null;
     if (!given) {
-      // Cancelled, or asked outside plan mode: pi-plan-mode reports both as cancelled, by reason.
+      // Declined, or asked outside plan mode: pi-plan-mode reports that one as cancelled, by reason.
       const declined = el("div", "declined");
       declined.append(el("span", "state", "✕"), details?.reason === "plan_mode_inactive" ? TEXT.inactive : TEXT.declined);
       card.el.replaceChildren(declined);
@@ -270,11 +301,11 @@ export default function planQuestionCard(initial: Card) {
     const answersLine = el("span", "answers");
     questions.forEach((question, i) => {
       if (i > 0) answersLine.append(" · ");
-      answersLine.append(`${headerOf(question, i)}: `, el("b", undefined, given[i]?.answer ?? "—"));
+      answersLine.append(`${headerOf(question, i)}: `, el("b", undefined, answerText(given[i])));
     });
     line.append(el("span", "state", "✓"), answersLine);
     const list = el("dl");
-    questions.forEach((question, i) => list.append(el("dt", undefined, textOf(question)), el("dd", undefined, given[i]?.answer ?? "—")));
+    questions.forEach((question, i) => list.append(el("dt", undefined, textOf(question)), el("dd", undefined, answerText(given[i]))));
     box.append(line, list);
     card.el.replaceChildren(box);
   }
@@ -284,67 +315,11 @@ export default function planQuestionCard(initial: Card) {
     if (questions.length === 0) return card.el.replaceChildren(el("div", "muted", TEXT.noQuestions));
     const list = el("dl", "pending");
     questions.forEach((question, i) => {
-      const answer = answerText(i);
-      list.append(
-        el("dt", undefined, textOf(question)),
-        el("dd", answer === undefined ? undefined : "answered", answer ?? optionsOf(question).map((option) => option.label).join(" · ")),
-      );
+      const answer = other[i].trim() ? `“${other[i].trim()}”` : picked[i].join(", ");
+      const shown = answer || optionsOf(question).map((option) => option.label).join(" · ");
+      list.append(el("dt", undefined, textOf(question)), el("dd", answer ? "answered" : undefined, shown));
     });
     card.el.replaceChildren(list);
-  }
-
-  function renderOptions(stage: HTMLElement, question: Question, options: QuestionOption[]) {
-    const current = result[tab];
-    const list = el("div", "options");
-    list.setAttribute("role", "radiogroup");
-    list.setAttribute("aria-label", textOf(question));
-    options.forEach((option, i) => {
-      const button = el("button", "option");
-      button.type = "button";
-      button.dataset.index = String(i);
-      button.setAttribute("role", "radio");
-      button.setAttribute("aria-checked", String(current?.optionIndex === i));
-      button.append(el("span", "label", option.label));
-      const description = typeof option.description === "string" ? option.description : "";
-      if (description) button.append(el("span", "description", description));
-      button.onclick = () => pick(i);
-      list.append(button);
-    });
-
-    // "Other": the person's own words, always offered, never one of the model's options.
-    const other = el("button", "option other");
-    other.type = "button";
-    other.dataset.index = String(options.length);
-    other.setAttribute("role", "radio");
-    other.setAttribute("aria-checked", String(current?.text !== undefined));
-    other.append(el("span", "label", current?.text ?? TEXT.other));
-    other.onclick = startEditing;
-    list.append(other);
-    stage.append(list);
-  }
-
-  function renderEditor(stage: HTMLElement) {
-    const editor = el("div", "editor");
-    const input = el("textarea");
-    input.value = drafts[tab];
-    input.placeholder = TEXT.answerPlaceholder;
-    input.maxLength = MAX_ANSWER_LENGTH;
-    input.setAttribute("aria-label", TEXT.answerLabel);
-    const length = el("span", "length");
-    const send = el("button", "button primary", TEXT.send);
-    send.type = "button";
-    send.onclick = sendDraft;
-    const row = el("div", "row");
-    row.append(length, send);
-    function update() {
-      const n = drafts[tab].length;
-      send.disabled = drafts[tab].trim() === "";
-      length.textContent = n > LENGTH_HINT_AFTER ? TEXT.lengthHint(n) : "";
-    }
-    input.oninput = () => { drafts[tab] = input.value; update(); };
-    update();
-    editor.append(input, row);
-    stage.append(editor);
   }
 
   function render() {
@@ -353,75 +328,165 @@ export default function planQuestionCard(initial: Card) {
     if (questions.length === 0) return card.el.replaceChildren(el("div", "muted", TEXT.noQuestions));
 
     const question = questions[tab];
+    const many = multi(tab);
+    const options = optionsOf(question);
+    const state = many ? "aria-checked" : "aria-selected";
     const root = el("div", "ask");
 
+    // The title row: the header as a pill beside the question, and the pager when there is more than one question.
+    const head = el("div", "head");
+    const title = el("div", "title");
+    title.append(el("span", "pill", headerOf(question, tab)), el("span", "question", textOf(question)));
+    head.append(title);
     if (questions.length > 1) {
-      const tabs = el("div", "tabs");
-      tabs.setAttribute("role", "tablist");
-      questions.forEach((item, i) => {
-        const button = el("button", "tab", headerOf(item, i));
-        button.type = "button";
-        button.setAttribute("role", "tab");
-        button.setAttribute("aria-selected", String(i === tab));
-        if (answered(i)) button.append(el("span", "tick", "✓"));
-        button.onclick = () => switchTab(i);
-        tabs.append(button);
-      });
-      root.append(tabs);
+      const prev = el("button", "nav", "‹");
+      prev.type = "button";
+      prev.setAttribute("aria-label", TEXT.previous);
+      prev.disabled = tab === 0;
+      prev.onclick = () => go(tab - 1);
+      const next = el("button", "nav", "›");
+      next.type = "button";
+      next.setAttribute("aria-label", TEXT.nextQuestion);
+      next.disabled = last();
+      next.onclick = () => go(tab + 1);
+      const pager = el("div", "pager");
+      pager.append(prev, el("span", "count", `${tab + 1} / ${questions.length}`), next);
+      head.append(pager);
     }
 
-    // The question and its options, drawn again on each render: eased in only when the question changes.
-    const stage = el("div", "stage");
-    if (tab === shownTab) stage.style.animation = "none";
+    // The rows: the options, then the person's own answer as the last one. Drawn again on each
+    // render, eased in only when the question changes.
+    const body = el("div", "body");
+    if (tab === shownTab) body.style.animation = "none";
     shownTab = tab;
-    const heading = el("div", "heading");
-    heading.append(el("div", "header", headerOf(question, tab)), el("p", "question", textOf(question)));
-    stage.append(heading);
-    if (editing) renderEditor(stage);
-    else renderOptions(stage, question, optionsOf(question));
-    root.append(stage);
+    const list = el("div", "options");
+    const choices = el("div", "choices");
+    choices.setAttribute("role", many ? "group" : "listbox");
+    choices.setAttribute("aria-label", textOf(question));
+    const rowButtons: HTMLButtonElement[] = [];
+    const marks: HTMLSpanElement[] = [];
+    options.forEach((option, i) => {
+      const row = el("button", "option");
+      row.type = "button";
+      row.dataset.index = String(i);
+      row.setAttribute("role", many ? "checkbox" : "option");
+      // A multi-select question shows a checkbox where a single one numbers its options.
+      const mark = el("span", many ? "mark" : "num", many ? undefined : String(i + 1));
+      mark.setAttribute("aria-hidden", "true");
+      marks.push(mark);
+      const text = el("span", "text");
+      text.append(el("span", "label", option.label));
+      const description = typeof option.description === "string" ? option.description : "";
+      if (description) text.append(el("span", "description", description));
+      row.append(mark, text);
+      row.onclick = () => pick(i, false);
+      row.onkeydown = (event) => {
+        // Enter chooses and moves on; Space is the click above. An input method's Enter only closes its composition.
+        if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
+          event.preventDefault();
+          pick(i, true);
+        }
+      };
+      choices.append(row);
+      rowButtons.push(row);
+    });
+    const custom = el("div", "option custom");
+    const num = el("span", "num", String(options.length + 1));
+    num.setAttribute("aria-hidden", "true");
+    const input = el("textarea", "input");
+    input.setAttribute("rows", "1");
+    input.setAttribute("maxlength", String(MAX_OTHER_CHARS));
+    input.setAttribute("aria-label", TEXT.custom);
+    input.placeholder = TEXT.answerPlaceholder;
+    input.value = other[tab];
+    input.dataset.index = String(options.length);
+    custom.append(num, input);
+    list.append(choices, custom);
+    body.append(list);
+    root.append(head, body);
 
-    const bar = el("div", "bar");
-    bar.append(el("span", "hint", editing ? TEXT.hintEditor : questions.length > 1 ? TEXT.hintMany : TEXT.hint));
-    if (editing) {
-      const back = el("button", "button", TEXT.back);
-      back.type = "button";
-      back.onclick = backToOptions;
-      bar.append(back);
+    // The footer: the keys, then Dismiss and Continue, which is Submit on the last question and
+    // waits for every answer; Continue waits for the current one.
+    const foot = el("div", "foot");
+    const hint = el("span", "hint");
+    hint.append(infoIcon(), TEXT.hint);
+    const dismiss = el("button", "button", TEXT.dismiss);
+    dismiss.type = "button";
+    dismiss.onclick = () => card.cancel();
+    const primary = el("button", "button primary", last() ? TEXT.submit : TEXT.next);
+    primary.type = "button";
+    primary.onclick = () => { if (last()) submit(); else go(tab + 1); };
+    const actions = el("span", "actions");
+    actions.append(dismiss, primary);
+    foot.append(hint, actions);
+    root.append(foot);
+
+    /** What typing changes: the rows' marks and the primary button, without a redraw that would drop the caret. */
+    function sync() {
+      custom.classList.toggle("filled", other[tab].trim() !== "");
+      rowButtons.forEach((row, i) => {
+        const checked = picked[tab].includes(options[i].label);
+        row.setAttribute(state, String(checked));
+        if (many) marks[i].textContent = checked ? "✓" : "";
+      });
+      primary.disabled = !answered(tab) || (last() && !complete());
     }
-    const cancel = el("button", "button", TEXT.cancel);
-    cancel.type = "button";
-    cancel.onclick = () => card.cancel();
-    bar.append(cancel);
-    root.append(bar);
-
+    input.oninput = () => {
+      // A single-select question takes the person's words instead of a preset, never both.
+      if (!many && input.value.trim()) picked[tab] = [];
+      other[tab] = input.value;
+      sync();
+      grow(input);
+    };
+    sync();
     card.el.replaceChildren(root);
-    if (focusTarget === "editor") root.querySelector<HTMLElement>(".editor textarea")?.focus();
+    if (focusTarget === "primary") root.querySelector<HTMLElement>(".foot .primary")?.focus();
     else if (focusTarget !== null) root.querySelector<HTMLElement>(`[data-index="${focusTarget}"]`)?.focus();
     focusTarget = null;
   }
 
+  /** The rows that take focus, in order: the option buttons, then the own-answer box. */
+  function rows(): HTMLElement[] {
+    return Array.from(card.el.querySelectorAll<HTMLElement>("[data-index]"));
+  }
+
   function moveFocus(step: number) {
-    const rows = Array.from(card.el.querySelectorAll<HTMLElement>(".options [data-index]"));
-    if (rows.length === 0) return;
-    const at = rows.indexOf(document.activeElement as HTMLElement);
-    const next = at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length;
-    rows[next].focus();
+    const list = rows();
+    if (list.length === 0) return;
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    const next = at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length;
+    list[next].focus();
+  }
+
+  /** Escape in the own-answer box leaves it for the row above (the footer when there is none); the draft stays. */
+  function leaveInput(input: HTMLTextAreaElement) {
+    const list = rows();
+    const at = list.indexOf(input);
+    input.blur();
+    (at > 0 ? list[at - 1] : card.el.querySelector<HTMLElement>(".foot .button"))?.focus();
   }
 
   function onKey(event: KeyboardEvent) {
     if (!card.waiting || card.tool.result || questions.length === 0) return;
-    const inEditor = (event.target as HTMLElement | null)?.tagName === "TEXTAREA";
+    const target = event.target as HTMLElement | null;
+    const inInput = target?.tagName === "TEXTAREA";
     if (event.key === "Escape") {
       event.preventDefault();
-      if (inEditor) backToOptions();
+      if (inInput) leaveInput(target as HTMLTextAreaElement);
+      else if (tab > 0) go(tab - 1);
       else card.cancel();
       return;
     }
-    if (inEditor) {
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.isComposing) {
+    if (inInput) {
+      // Enter confirms the question and turns the page, or on the last one reaches for Submit;
+      // Shift+Enter is a new line, and an input method's Enter only closes its composition.
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
-        sendDraft();
+        if (!answered(tab)) return;
+        if (last()) {
+          focusTarget = "primary";
+          render();
+        } else go(tab + 1);
       }
       return;
     }
@@ -431,25 +496,20 @@ export default function planQuestionCard(initial: Card) {
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && questions.length > 1) {
-      event.preventDefault();
-      switchTab((tab + (event.key === "ArrowRight" ? 1 : questions.length - 1)) % questions.length);
-      return;
-    }
+    // Tab and Shift+Tab walk the rows as they do every other control; digits are the keyboard's pick.
     const digit = Number(event.key);
     const count = optionsOf(questions[tab]).length;
     if (Number.isInteger(digit) && digit >= 1 && digit <= count + 1) {
       event.preventDefault();
-      if (digit <= count) pick(digit - 1);
-      else startEditing();
+      if (digit <= count) pick(digit - 1, true);
+      else card.el.querySelector<HTMLElement>(`[data-index="${count}"]`)?.focus();
     }
   }
 
   // Pi Web focuses the frame once the card is ready; a focus() made before that did not take.
   function onFrameFocus() {
     if (!card.waiting || card.tool.result || questions.length === 0 || document.activeElement !== document.body) return;
-    const target = editing ? ".editor textarea" : ".options [data-index]";
-    card.el.querySelector<HTMLElement>(target)?.focus();
+    card.el.querySelector<HTMLElement>("[data-index]")?.focus();
   }
 
   document.addEventListener("keydown", onKey);
@@ -460,8 +520,11 @@ export default function planQuestionCard(initial: Card) {
   return {
     update(next: Card) {
       const wasWaiting = card.waiting;
-      if (next.tool.toolCallId !== card.tool.toolCallId) reset(next);
-      else card = next;
+      if (next.tool.toolCallId !== card.tool.toolCallId) {
+        // Another call in this card starts over, focused like a fresh one.
+        reset(next);
+        focusTarget = card.waiting ? 0 : null;
+      } else card = next;
       if (card.waiting && !wasWaiting) focusTarget = 0;
       render();
     },
