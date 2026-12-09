@@ -13,9 +13,10 @@ Amended 2026-12-01: a command's `custom()` can claim a card too, and choose to
 float like the extension panel or stay in a right-panel tab (see "A command's
 card", implemented).
 
-Amended 2026-12-08 (fork): pi-web's own folder-less extensions — a built-in and a named
-inline one — keep their cards in `public/web-cards/<name>/`, resolved from the package root
-(`webCardRoot`), so `builtin:<name>` and `<inline:<name>>` can offer a card (point 11, implemented).
+Amended 2026-12-08 (fork): one of pi-web's own named inline extensions (`<inline:<name>>`,
+the plan-question one) has no folder; its cards are kept in `public/web-cards/<name>/`, resolved
+from the package root (`webCardRoot`), so it can offer a card (point 11, implemented).
+Built-ins do not: pi omits a replaceable built-in that shares a tool name with a package.
 
 ## Context
 
@@ -245,10 +246,12 @@ inline one — keep their cards in `public/web-cards/<name>/`, resolved from the
     Input events keep `source: "rpc"`: that field says where the text came from,
     not what can be drawn.
 
-11. **pi-web's own folder-less extensions keep their cards in `public/web-cards/<name>/`.** (Fork.)
-    A `builtin:<name>` or named `<inline:<name>>` tool has no package or folder, so `webCardRoot`
-    resolves its `entry` against that directory under pi-web's package root, as point 3's
-    other roots do; an unnamed inline extension still has none.
+11. **A named inline extension of pi-web's own keeps its cards in `public/web-cards/<name>/`.** (Fork.)
+    A `<inline:<name>>` tool has no package or folder, so `webCardRoot` resolves its `entry`
+    against that directory under pi-web's package root, as point 3's other roots do. A built-in
+    (`builtin:<name>`) has none: a fork extension that carries a card is a named inline one, since
+    pi omits a replaceable built-in that shares a tool name with a package. An unnamed inline
+    extension still has none.
 
 ## The example: `pi-ask-user`
 

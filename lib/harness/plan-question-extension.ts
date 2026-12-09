@@ -304,11 +304,12 @@ export function mapCardAnswers(questions: PlanQuestion[], value: Answer[] | unde
         if (!picked.includes(at)) picked.push(at);
       }
     }
+    // Capped at pi-ask-user's limit, which the test keeps below pi-plan-mode's 4000: one cut is enough.
     const text = typeof raw.other === "string" ? raw.other.trim().slice(0, MAX_OTHER_CHARS) : "";
     const count = picked.length + (text ? 1 : 0);
     if (count === 0 || count > 1) return undefined;
     answers.push(text
-      ? answerFor(question, text.slice(0, MAX_PLAN_MODE_RESPONSE_LENGTH), { wasCustom: true })
+      ? answerFor(question, text, { wasCustom: true })
       : answerFor(question, question.options[picked[0]].label, { wasCustom: false, optionIndex: picked[0] + 1 }));
   }
   return answers;

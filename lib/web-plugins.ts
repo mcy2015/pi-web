@@ -131,21 +131,19 @@ function isSyntheticPath(path: string): boolean {
  * The folder a tool's card may read from. A package's extension has the package root as
  * its `baseDir` (pi's package manager sets both together). Any other extension is its own
  * folder when pi names a directory (an extension path given as a folder), else its file's
- * directory, never the shared extensions folder pi lists it from. Pi Web's own extensions
- * without a folder — a built-in (`builtin:<name>`) or a named inline one (`<inline:<name>>`)
- * — keep their cards in public/web-cards/<name>/ under the package root (ADR 0008 amended);
- * an unnamed inline one has no folder.
+ * directory, never the shared extensions folder pi lists it from. One of Pi Web's own named
+ * inline extensions (`<inline:<name>>`, the plan-question one) has no folder either: its cards
+ * are in public/web-cards/<name>/ under the package root (ADR 0008 amended). A built-in
+ * (`builtin:<name>`) and an unnamed inline one have none.
  */
 export function webCardRoot(sourceInfo: unknown, isDirectory: (path: string) => boolean = isDirectoryPath): string | null {
   if (!sourceInfo || typeof sourceInfo !== "object") return null;
   const { path, origin, baseDir } = sourceInfo as SourceInfoLike;
-  // fork: plan-question: `builtin:<name>` and `<inline:<name>>` → public/web-cards/<name>/ (cwd is the package root, bin/pi-web.js).
-  if (typeof path === "string") {
-    const ownName = path.startsWith("builtin:") ? path.slice("builtin:".length)
-      : path.startsWith("<inline:") && path.endsWith(">") ? path.slice("<inline:".length, -1)
-      : undefined;
-    // An empty name, an unnamed inline factory (its index) or a path-like name gets no folder.
-    if (ownName !== undefined) return ownName.length === 0 || /^[\d.]+$/u.test(ownName) ? null : join(process.cwd(), "public", "web-cards", ownName); // fork: plan-question
+  // fork: plan-question: a named inline extension `<inline:<name>>` → public/web-cards/<name>/ (cwd is the package root, bin/pi-web.js).
+  if (typeof path === "string" && path.startsWith("<inline:") && path.endsWith(">")) {
+    const ownName = path.slice("<inline:".length, -1);
+    // An unnamed inline factory (its index) or a path-like name gets no folder.
+    return ownName.length === 0 || /^[\d.]+$/u.test(ownName) ? null : join(process.cwd(), "public", "web-cards", ownName); // fork: plan-question
   }
   if (typeof path !== "string" || path.length === 0 || isSyntheticPath(path) || !isAbsolute(path)) return null;
   if (origin === "package" && typeof baseDir === "string" && isAbsolute(baseDir) && (baseDir === path || isWithin(baseDir, path))) {
