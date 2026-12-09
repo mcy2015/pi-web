@@ -146,7 +146,13 @@ export function nextToolPin(
   const nextPin = executionModeToolNames(next);
   if (nextPin !== undefined) return { apply: !sameToolNames(selection, nextPin), toolNames: nextPin };
   const previousPin = previousMode === undefined ? undefined : executionModeToolNames(previousMode);
-  if (previousPin !== undefined && sameToolNames(selection, previousPin)) return { apply: true, toolNames: undefined };
+  // Phase 2d added ask_user to the ask mode: a session pinned before that holds the read-only
+  // names without it, which is still this fork's pin and is released the same way. Any other
+  // difference is a preset the person chose, not ours to release.
+  const legacyPin = previousMode === "ask" && previousPin !== undefined ? previousPin.filter((name) => name !== "ask_user") : undefined;
+  if ((previousPin !== undefined && sameToolNames(selection, previousPin)) || (legacyPin !== undefined && sameToolNames(selection, legacyPin))) {
+    return { apply: true, toolNames: undefined };
+  }
   return { apply: false, toolNames: undefined };
 }
 
