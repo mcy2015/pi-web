@@ -2681,9 +2681,12 @@ export function AppShell() {
               </svg>
             )}
           </button>
-          {/* New session, always reachable without the sidebar (as Ctrl+Alt+N is) */}
+          {/* New session, always reachable without the sidebar (as Ctrl+Alt+N is).
+              fork: new-session-entry — the class is the e2e handle: this fork hides the
+              sidebar toolbar's own New (app/sidebar.css), so e2e clicks reach this one. */}
           <button
             type="button"
+            className="top-bar-new-session"
             onClick={() => { if (activeCwd) startNewSessionInCwd(activeCwd); }}
             disabled={!activeCwd}
             title={activeCwd ? translate("sidebar.newSessionTitle", { path: activeCwd }) : translate("sidebar.new")}

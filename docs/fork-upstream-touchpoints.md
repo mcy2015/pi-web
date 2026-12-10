@@ -113,6 +113,15 @@ Chat minimap restyle (ZCode-style rail, 2026-12-04) — a rework of an upstream 
 | `e2e/run.mjs` | `readMinimapTurn`, the compaction jump | read the first turn's card (user text + earlier row) instead of the list; jump through the card's reply row | ~25 | done (2026-12-04) |
 | `components/AgentMiniStrip.tsx`, `components/LockToggle.tsx`, `lib/browser-flag.ts`, `lib/types.ts`, `lib/session-reader.ts` | comments naming the minimap | comments only | 5 × 1 | done (2026-12-04) |
 
+Fork-adapted upstream e2e (2026-12-10, found on the first e2e run after the v0.22.0 merge) — upstream's `e2e/missing-cwd-new-session.mjs` (#1961, #1966) clicks `.sidebar-new-button`, which this fork hides (`app/sidebar.css`, `52a24483`), so the check cannot pass here at any viewport. The reachable entry is the chat top bar's New (`components/AppShell.tsx`), whose `startNewSessionInCwd()` delegates to `sidebarControlRef.current?.startNewSession()` — the same gone-folder behavior, another button:
+
+| File | Anchor | What | Lines | Status |
+|---|---|---|---|---|
+| `components/AppShell.tsx` | `:2689` the top-bar New's `className="top-bar-new-session"` (locate by the `fork: new-session-entry` comment) | the e2e handle for this fork's only New entry | 1 | done (2026-12-10) |
+| `e2e/missing-cwd-new-session.mjs` | the `newButton` / `topBarNew` locator pair, the four clicks, and `cancelKeeps`'s opener | clicks go through the top bar's New; the sidebar button's `title` / `isEnabled` assertions stay, because that is where the gone-folder state is computed | 6 | done (2026-12-10) |
+
+E2E on this host must run the CI way — `npm run build`, then `E2E_SERVER_MODE=start npm run test:e2e`. In `dev` mode a cold Turbopack compile of `/?session=…` alone takes ~20 s, which overruns the script's 30 s `waitForResponse` budget (the routes answer 200; nothing is broken).
+
 ## Pre-Phase-1 fork touches (backfilled 2026-12-03 from `git diff upstream/main...HEAD`, upstream/main @ ec920b1f)
 
 These predate the harness layer and the touchpoint discipline; each is listed with what the fork changed there, so an upstream merge knows where to look. Line numbers are not tracked for them — locate by the summary. Phase 1 的触点见上表；这些文件中已被上表登记的部分不在此重复，下表只写该文件里 Phase 1 之外的改动。

@@ -80,7 +80,25 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       page.on(event, (request) => { if (isBrowse(request)) browsing -= 1; });
     }
     const nextFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    // fork: new-session-entry — this fork hides the sidebar toolbar's own New
+    // (`app/sidebar.css`, 52a24483); the chat top bar's button is the reachable
+    // one and delegates to the sidebar's `startNewSession()`. So the sidebar's
+    // state is still asserted where it is computed (title, enabled), while every
+    // click below goes through the button a person actually has.
     const newButton = page.locator(".sidebar-new-button");
+    const topBarNew = page.locator(".top-bar-new-session");
+    // On a phone the sidebar is a drawer over the chat and its backdrop covers
+    // the top bar, so reaching New means closing the drawer first (as tapping
+    // outside it does). The sidebar stays mounted, which is what its own state
+    // assertions below read.
+    const closeDrawer = async () => {
+      if (!mobile) return;
+      const backdrop = page.locator(".sidebar-overlay-backdrop");
+      if (!(await backdrop.isVisible())) return;
+      await backdrop.click({ position: { x: 385, y: 830 } });
+      await page.waitForFunction(() =>
+        document.getElementById("session-sidebar")?.classList.contains("sidebar-closed"));
+    };
     const picker = page.getByRole("dialog", { name: "Select directory" });
     const selectedHref = () => page.evaluate(() =>
       document.querySelector("#session-sidebar-panel-sessions .session-tree-main[aria-current='true']")?.getAttribute("href") ?? null);
@@ -141,7 +159,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       // A removed worktree whose repository is known: New starts there at once.
       await open(fixture.worktree);
       assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.worktree.root}`);
-      await newButton.click();
+      await closeDrawer();
+      await topBarNew.click();
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree.root);
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       assert.equal(await picker.count(), 0);
@@ -151,10 +170,11 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       assert.equal(await selectedHref(), `?session=${fixture.plain.id}`);
       assert.equal(await newButton.getAttribute("title"), `${fixture.plain.cwd} no longer exists. Choose a folder for a new session`);
       assert.equal(await newButton.isEnabled(), true);
-      await newButton.click();
+      await closeDrawer();
+      await topBarNew.click();
       await picker.waitFor();
       await page.screenshot({ path: join(artifacts, `missing-cwd-new-session-${viewport.width}.png`) });
-      await cancelKeeps(fixture.plain, newButton);
+      await cancelKeeps(fixture.plain, topBarNew);
 
       // The project's "+" in its group header does the same. Once the
       // pointer has left the group its "+" is hidden, so a click's Cancel
@@ -180,7 +200,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
 
       // A chosen folder gets the new session, in that folder's project.
       await open(fixture.plain);
-      await newButton.click();
+      await closeDrawer();
+      await topBarNew.click();
       await pickerSettled();
       await picker.locator("input").first().fill(fixture.chosen);
       await picker.getByRole("button", { name: "Select this folder", exact: true }).click();
@@ -192,7 +213,8 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       // A folder that exists: New starts there at once.
       await showSessions();
       assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.chosen}`);
-      await newButton.click();
+      await closeDrawer();
+      await topBarNew.click();
       await page.locator(".new-session-hero").waitFor({ state: "visible" });
       await nextFrames();
       assert.equal(await picker.count(), 0);
