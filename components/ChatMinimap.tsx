@@ -29,6 +29,11 @@ export const MINIMAP_RAIL_WIDTH = 40;
 const TICK_PITCH = 10;
 const TICK_HEIGHT = 2;
 const PREVIEW_HIDE_DELAY = 250;
+// A jump puts its anchor a third of the way down the list.
+const JUMP_ANCHOR_OFFSET = 0.3;
+// … and holds it for a short window, see `jumpTo`.
+const JUMP_FOLLOW_UP_AT = [400, 900];
+const JUMP_FOLLOW_TOLERANCE = 120;
 /** The card's top edge sits this far above the tick it previews. */
 const CARD_TICK_OFFSET = 3;
 
@@ -263,6 +268,42 @@ export const ChatMinimap = memo(function ChatMinimap({
     setRailHeight((prev) => (prev === nextHeight ? prev : nextHeight));
   }, [scrollContainer]);
 
+  // A jump is measured against the layout of one moment, but that page keeps
+  // growing for a while after it: history revealed for a target above the page,
+  // thinking and tool output read on demand. Every block that grows above the
+  // anchor slides it off the offset it was measured at, so a jump holds its
+  // anchor across that window and re-reads where the anchor sits now — and lets
+  // go once the list has moved somewhere else on its own.
+  const anchorTop = useCallback((element: HTMLDivElement | null | undefined) => () => {
+    const scrollEl = scrollContainer.current;
+    if (!scrollEl || !element?.isConnected) return null;
+    return element.getBoundingClientRect().top
+      - scrollEl.getBoundingClientRect().top
+      + scrollEl.scrollTop
+      - scrollEl.clientHeight * JUMP_ANCHOR_OFFSET;
+  }, [scrollContainer]);
+
+  const jumpTo = useCallback((read: () => number | null) => {
+    const scrollEl = scrollContainer.current;
+    if (!scrollEl) return;
+    const first = read();
+    if (first === null) return;
+    let last = Math.max(0, first);
+    scrollEl.scrollTo({ top: last, behavior: "smooth" });
+    for (const after of JUMP_FOLLOW_UP_AT) {
+      setTimeout(() => {
+        const el = scrollContainer.current;
+        if (!el || Math.abs(el.scrollTop - last) > JUMP_FOLLOW_TOLERANCE) return;
+        const next = read();
+        if (next === null) return;
+        const top = Math.max(0, next);
+        if (Math.abs(top - last) <= 1) return;
+        last = top;
+        el.scrollTo({ top: last, behavior: "smooth" });
+      }, after);
+    }
+  }, [scrollContainer]);
+
   const measureThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const measureNodes = useCallback(() => {
     if (measureThrottleRef.current) return;
@@ -296,6 +337,11 @@ export const ChatMinimap = memo(function ChatMinimap({
           : pendingNode.targetTurn.assistantPreviews[pendingNavigation.assistantIndex];
         let targetTop: number | null = pendingNode.targetTurn.scrollTop;
         if (pendingNavigation.target === "assistant") {
+          if (assistant?.element) {
+            pendingNavigationRef.current = null;
+            jumpTo(anchorTop(assistant.element));
+            return;
+          }
           const assistantRect = assistant?.element?.getBoundingClientRect();
           targetTop = assistantRect
             ? assistantRect.top - containerTop + scrollEl.scrollTop
@@ -303,11 +349,11 @@ export const ChatMinimap = memo(function ChatMinimap({
         }
         if (targetTop === null) return;
         pendingNavigationRef.current = null;
-        const targetOffset = scrollEl.clientHeight * 0.3;
+        const targetOffset = scrollEl.clientHeight * JUMP_ANCHOR_OFFSET;
         scrollEl.scrollTo({ top: Math.max(0, targetTop - targetOffset), behavior: "smooth" });
       }
     }, 150);
-  }, [getStreamingMessage, messageRefs, scrollContainer]);
+  }, [anchorTop, getStreamingMessage, jumpTo, messageRefs, scrollContainer]);
 
   useEffect(() => {
     const el = scrollContainer.current;
@@ -374,7 +420,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     }
     const targetTop = Math.max(
       0,
-      node.targetTurn.scrollTop - scrollEl.clientHeight * 0.3,
+      node.targetTurn.scrollTop - scrollEl.clientHeight * JUMP_ANCHOR_OFFSET,
     );
     scrollEl.scrollTo({ top: targetTop, behavior });
   }, [onRevealHistory, scrollContainer]);
@@ -392,16 +438,8 @@ export const ChatMinimap = memo(function ChatMinimap({
       onRevealHistory();
       return;
     }
-    const containerRect = scrollEl.getBoundingClientRect();
-    const assistantRect = assistantElement.getBoundingClientRect();
-    const targetTop = (
-      assistantRect.top
-      - containerRect.top
-      + scrollEl.scrollTop
-      - scrollEl.clientHeight * 0.3
-    );
-    scrollEl.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
-  }, [onRevealHistory, scrollContainer]);
+    jumpTo(anchorTop(assistantElement));
+  }, [anchorTop, jumpTo, onRevealHistory, scrollContainer]);
 
   /** The tick under a y inside the rail; beyond the ticks, the first or last. */
   const findNearestNode = useCallback((y: number): NodeInfo | null => {
