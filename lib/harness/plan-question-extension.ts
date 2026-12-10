@@ -11,7 +11,7 @@
 // answer in pi-ask-user's shape, `Answer[] | undefined` (lib/harness/plan-question-answers.ts),
 // which `plan_mode_question` maps to pi-plan-mode's `answerFor`. Nothing is imported from either
 // package: `plan_mode_question`'s parameter schema, texts and result shapes below are copies of
-// pi-plan-mode's 0.59.2 (dist/chunks/chunk-MJV6WNHK.ts, "src/question-tool.ts"), and `ask_user`'s
+// pi-plan-mode's 0.65.0 (dist/chunks/chunk-55CNQV3Y.ts, "src/question-tool.ts"), and `ask_user`'s
 // are copies of examples/pi-ask-user/extension.ts and answers.ts — the unit test pins both against
 // their source when it is there.
 
@@ -121,7 +121,11 @@ export const PLAN_MODE_QUESTION_PARAMS = {
               additionalProperties: false,
               required: ["label", "description"],
               properties: {
-                label: { type: "string", description: "User-facing label (1-5 words)." },
+                label: {
+                  type: "string",
+                  description:
+                    "Plain-text label (1-5 words) with no list numbers or bullets. The questionnaire adds the numbers.",
+                },
                 description: {
                   type: "string",
                   description: "One short sentence explaining impact/tradeoff if selected.",
