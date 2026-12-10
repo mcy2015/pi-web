@@ -2,7 +2,7 @@
 
 Every change this fork makes to a file that upstream `agegr/pi-web` also has. After merging upstream, re-check each row against the merged file. Keep each touch a registration point (≤ 10 lines; `file-index` ≤ 30) and end it with a `// fork: <module>` comment so a merge conflict shows what it belongs to. Fork-local files are not listed here; they are in [agents/harness.md](agents/harness.md).
 
-Anchors are the lines after each change on `personal/main` (re-located after the v0.21.0 merge, 2026-12-06; upstream `2ca2638e`); re-locate by the `// fork:` marker when the file has moved on. What that merge moved or added is in [the last section](#touches-moved-or-added-by-the-v0210-sync).
+Anchors are the lines after each change on `personal/main` (re-located after the v0.21.0 merge, 2026-12-06; upstream `2ca2638e`); the v0.22.0 merge moved them by a few lines (up to ~30 in `ChatInput.tsx`) — re-locate by the `// fork:` marker, and see [the v0.22.0 section](#touches-moved-or-added-by-the-v0220-sync) for what that merge itself changed.
 
 | File | Anchor | What | Lines | Status |
 |---|---|---|---|---|
@@ -67,6 +67,21 @@ Phase 2d (2026-12-09, `ask_user` on every execution mode and the card in ZCode's
 | `components/ChatWindow.tsx` | `:51` import; after `<TodoPanel …/>` | `<WebCardDockTarget />`: the slot itself, `#pi-web-web-card-dock`, above the composer beside the todo and plan panels | 2 | done (2026-12-09, the dock) |
 
 The Phase 2c rows above are unchanged.
+
+## Touches moved or added by the v0.22.0 sync
+
+`personal/main` merged upstream `agegr/pi-web` `50ce24a3` (Release v0.22.0) on 2026-12-10 as `9b2f88d3`: 32 upstream commits, 150 files (+5656 −573) over the v0.21.0 base, 8 conflicted files. What the merge did to the fork's touches:
+
+| File | Where | What | Lines | Status |
+|---|---|---|---|---|
+| `components/ChatWindow.tsx` (column) | the notices' box `right` `:1126`; the scroll container's `scrollbarGutter: "stable both-edges"` `:1177`; the list's padding `:1182`; the scroll-to-bottom button's box `right` `:1509`; the new-session hero's `style` `:1538` | anchors re-located. Upstream's own answer to the same alignment bug (#2019, `35f5d333`) is **not taken**: its `chatRootRef` + ResizeObserver measuring the scrollbar gutter into `--chat-scrollbar`, its `CHAT_MINIMAP_WIDTH` wrapper keeping the minimap's room, and the composer's `calc(52px + var(--chat-scrollbar))` were dropped with `components/ChatWindow.column-align.test.mjs`; `ChatColumn.test.mjs` pins the geometry that stays, and `docs/agents/chat-transcript.md` says why | −40 (plus the deleted test) | done (2026-12-10) |
+| `components/ChatInput.tsx` (column) | `:1980` | anchor re-located (+31): still a comment where upstream's `paddingRight` line stands | 1 | done (2026-12-10) |
+| `components/ChatMinimap.tsx` | the imports; where upstream's `previewRemarkPlugins` / `getPreviewHeadingIndex` sat | upstream's only change here was `markdownPreviewRemarkPlugins` → `markdownRemarkPlugins` (#2012). The merge left those upstream preview helpers without their `remarkPreviewOutline` or their CSS (the fork's rail card previews plain text), so the dangling definitions and the `react-markdown` / `rehype-katex` imports went | −21 | done (2026-12-10) |
+| `components/AppShell.tsx` (extra) | `:34` the `terminal-tab-state` import (`nextTerminalNumber`, `terminalTabLabel`); `:1479` the fork's `handleOpenGitGraph` and `:1487` upstream's `handleNewTerminal` side by side | both sides' handlers kept; `gitGraphTabs` still closes through upstream's `panelTabAfterClosing` rule at `:1668` | 2 | done (2026-12-10) |
+| `docs/agents/subagents.md` | the Agents-strip row | kept as ours (upstream rewrote it around the minimap's hover lock, which the fork's rail has no equivalent of); upstream's new rows (`stop_subagent` #2029, the settled row's Delete #1893, the `inherit_context` rewrite #2005) are taken | — | done (2026-12-10) |
+| `lib/builtin-extensions.ts` | `:279` `BUILTIN_EXTENSION_NAMES` | anchor re-located (+4) | 0 | done (2026-12-10) |
+
+Fork-local files are not touches, but one had to follow an upstream signature change: `components/FilesPage.tsx` (the `/files` route) now passes `TerminalPanel`'s `onNew` (required since upstream #2000, a second shell in the same folder) — it numbers the tab with `nextTerminalNumber()`, keeps `n` in `sessionStorage` and in `terminalTabLabel()`, and a restart reuses the tab's own `n`.
 
 ## Touches moved or added by the v0.21.0 sync
 
