@@ -54,7 +54,7 @@ import { useExecutionMode } from "@/hooks/useExecutionMode"; // fork: execution-
 import { DirectoryPicker } from "./DirectoryPicker";
 import { ChatMinimap, MINIMAP_RAIL_WIDTH, useMessageRefs } from "./ChatMinimap"; // fork: chat-column
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
-import { ExtensionStatusBar } from "./ExtensionStatusBar";
+import { ExtensionHeader, ExtensionStatusBar } from "./ExtensionStatusBar";
 import { AnsiText } from "./AnsiText";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import { CustomUiKeyInput } from "./CustomUiKeyInput";
@@ -392,7 +392,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     retryInfo, contextUsage, forkingEntryId,
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages,
-    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
+    notices, extensionDialog, waitingExtensionDialogCount, waitingCustomUis, longLivedCustomUis, extensionStatuses, extensionWidgets, extensionFooter, extensionHeader, respondToExtensionUi, sendExtensionCustomInput, setNoticePaused, addNotice,
     webCardWaits, webCardFallbacks, webCardsRevision, answerWebCard, messageWebCard, fallBackWebCard, commandSessionId,
     isAutoModelSelection,
     isAutoThinkingSelection,
@@ -1181,6 +1181,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           {/* fork: chat-column — The minimap rail floats over this edge and takes no space of its own (components/ChatMinimap.tsx): the column keeps clear of it, and of as much again on the right, so it sits on the chat's centre — with the todo and plan panels and the composer below it — whether or not the rail shows. A phone has no rail. */}
           <div style={{ minWidth: 0, padding: `0 ${isMobile ? CHAT_COLUMN_PADDING : CHAT_COLUMN_PADDING + MINIMAP_RAIL_WIDTH}px` }}>
             <div ref={messageContentRef} style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
+            {/* An extension's header stands where pi's does: above the session's first message. */}
+            {!hasEarlierMessages && <ExtensionHeader lines={extensionHeader} />}
             {(() => {
               let lastUserIdx = -1;
               for (let i = messages.length - 1; i >= 0; i--) {
@@ -1538,7 +1540,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           }}>
             <div className="new-session-hero-inner" style={{ maxWidth: "var(--chat-content-max-width, 820px)" }}>
               <div className="new-session-brand">
-                <Image src="/icons/apple-touch-icon.png" width={40} height={40} alt="" priority className="new-session-logo" />
+                <Image src="/icons/icon-192.png" width={40} height={40} alt="" priority className="new-session-logo" />
                 <div className="new-session-brand-text">
                   <span className="new-session-brand-name">Pi Web</span>
                   <span className="new-session-meta">
@@ -1560,6 +1562,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
         <ExtensionStatusBar
           statuses={extensionStatuses}
           widgets={extensionWidgets}
+          footer={extensionFooter}
           onCommand={handleSend}
           commandsDisabled={sessionBusy}
         />

@@ -19,7 +19,7 @@ import {
   restoreFilesPageTabs,
   saveStoredFilesPageCwd,
 } from "./files-page-state";
-import { newTerminalTab, restoreTerminalTabs, type TerminalTab } from "./terminal-tab-state";
+import { newTerminalTab, nextTerminalNumber, restoreTerminalTabs, terminalTabLabel, type TerminalTab } from "./terminal-tab-state";
 import { ChangesIcon, EyeIcon, RefreshIcon, SearchIcon, TerminalIcon, UploadIcon } from "./SidebarIcons";
 import { useFilesPageEditing } from "@/hooks/useFilesPageEditing";
 import { useI18n } from "@/hooks/useI18n";
@@ -174,7 +174,7 @@ export function FilesPage() {
     if (!terminalsRestored) return;
     try {
       sessionStorage.setItem(FILES_PAGE_TERMINAL_TABS_KEY, JSON.stringify({
-        tabs: terminalTabs.map(({ id, cwd }) => ({ id, cwd })),
+        tabs: terminalTabs.map(({ id, cwd, n }) => ({ id, cwd, n })),
         activeId: activeTabId,
       }));
     } catch {
@@ -211,7 +211,7 @@ export function FilesPage() {
     ...tabs,
     ...terminalTabs.map((tab) => ({
       id: tab.id,
-      label: getFileName(tab.cwd) || tab.cwd,
+      label: terminalTabLabel(tab, getFileName(tab.cwd) || tab.cwd),
       filePath: tab.cwd,
       kind: "terminal" as const,
       closing: Boolean(tab.closing),
@@ -224,6 +224,14 @@ export function FilesPage() {
     if (!existing) setTerminalTabs((all) => [...all, tab]);
     setActiveTabId(tab.id);
   }, [terminalTabs]);
+
+  // The terminal's + button: another shell in the same folder, in a tab of its own.
+  const handleNewTerminal = useCallback((dir: string) => {
+    const tab = newTerminalTab(dir);
+    // Numbered from the tabs as the update finds them, so two quick clicks get different numbers.
+    setTerminalTabs((all) => [...all, { ...tab, n: nextTerminalNumber(all, dir) }]);
+    setActiveTabId(tab.id);
+  }, []);
 
   const handleViewerStateChange = useCallback((state: FileViewerState) => {
     if (!activeTab) return;
@@ -252,7 +260,7 @@ export function FilesPage() {
 
   // TerminalPanel's closing lifecycle: restart swaps the tab, an exit removes it.
   const handleTerminalClosed = useCallback((tab: TerminalTab) => {
-    const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd) : null;
+    const replacement = tab.closing === "restart" ? newTerminalTab(tab.cwd, tab.n) : null;
     const remaining = terminalTabs.filter((item) => item.id !== tab.id);
     setTerminalTabs((all) => all.flatMap((item) => item.id !== tab.id ? [item] : replacement ? [replacement] : []));
     setActiveTabId((current) => current !== tab.id ? current : replacement?.id ?? remaining.at(-1)?.id ?? tabs.at(-1)?.id ?? null);
@@ -453,6 +461,7 @@ export function FilesPage() {
                 <TerminalPanel
                   tab={tab}
                   active={tab.id === activeTabId}
+                  onNew={() => handleNewTerminal(tab.cwd)}
                   onRestart={() => handleTerminalRestart(tab.id)}
                   onClosed={() => handleTerminalClosed(tab)}
                   onCloseError={() => handleTerminalCloseError(tab.id)}
