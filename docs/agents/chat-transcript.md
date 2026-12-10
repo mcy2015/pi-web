@@ -182,7 +182,7 @@ Files: `lib/markdown.ts` (`markdownClobberPrefix`, `rehypeMatchClobberedIds`, `j
 - Backslash destinations (`C:\reports\a.md`) are not rewritten and still lose their `href`. CommonMark has already removed a backslash before punctuation (`C:\proj\.pi` reaches the plugin as `C:\proj.pi`), so the path cannot be read back from the url; pi gives the model its cwd with forward slashes.
 
 ## A leading `---` is a rule, not front matter (`lib/markdown.ts`, `lib/frontmatter.ts`, #2011)
-- Chat Markdown (replies, user and custom messages, the minimap's outline) parses no front matter: a message is not a file, and pi's TUI shows a reply opening with a `---` line as a rule over the rest. remark-frontmatter, added for file previews (#391), turned any leading `---`…`---` block into a dropped `yaml` node, so a reply opening with a rule lost everything up to its next `---` line.
+- Chat Markdown (replies, user and custom messages; the fork's rail card previews plain text, so no markdown there) parses no front matter: a message is not a file, and pi's TUI shows a reply opening with a `---` line as a rule over the rest. remark-frontmatter, added for file previews (#391), turned any leading `---`…`---` block into a dropped `yaml` node, so a reply opening with a rule lost everything up to its next `---` line.
 - A Markdown file preview splits its metadata off before parsing (`splitMarkdownMetadata()`): only a block holding a YAML mapping (shown as the `FrontmatterCard`) or nothing at all is dropped; any other leading block, malformed YAML included, renders as written. Agent and skill bodies (`parseFrontmatter().rest`) drop any leading fenced block.
 
 ## User messages show HTML as typed (`markdownUserRemarkPlugins`, `lib/markdown.ts`)

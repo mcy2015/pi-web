@@ -2,6 +2,7 @@ import { statSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { normalizeSlashes } from "../allowed-roots";
+import { isHomeRelative } from "../directory-browser";
 import { isRecord } from "../is-record";
 import { projectIdentityKey } from "../project-identity";
 import { readHarnessSettings, updateHarnessSettings, type HarnessSettings } from "./harness-settings-file";
@@ -52,7 +53,7 @@ function rootsByKey(settings: HarnessSettings): Record<string, string[]> {
 
 /**
  * One root as stored: an absolute, normalized path to an existing directory.
- * `~` expands as app/api/cwd/validate/route.ts expands it, so a folder typed
+ * `~` and, on Windows, `~\` expand through the picker helper (`isHomeRelative`), so a folder typed
  * in Settings behaves like one typed in the workspace picker; a relative path
  * is refused rather than resolved against the server process's own folder.
  * Throws for anything else, naming the input.
@@ -61,7 +62,7 @@ function normalizeRoot(root: string): string {
   if (typeof root !== "string" || root.trim() === "") throw new Error("Workspace root is required");
   let expanded = root.trim();
   if (expanded === "~") expanded = homedir();
-  else if (expanded.startsWith("~/")) expanded = resolve(homedir(), expanded.slice(2));
+  else if (isHomeRelative(expanded)) expanded = resolve(homedir(), expanded.slice(2));
   if (!isAbsolute(expanded)) throw new Error(`Workspace root must be an absolute path: ${root}`);
   const normalized = resolve(expanded);
   let stat: Stats;

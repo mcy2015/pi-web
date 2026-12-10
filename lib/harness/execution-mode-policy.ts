@@ -427,7 +427,8 @@ const SHELL_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell"]);
  * that can change anything (bash, powershell, Agent, edit, write, MCP tools without
  * `readOnlyHint`); `confirm` confirms the writes, Agent, powershell and MCP writes, and
  * classifies bash; `auto-edit` lets edit/write through and is `confirm` for the rest. The
- * subagent result and steer tools never ask.
+ * subagent control tools other than Agent never ask (`Agent` is a write: it can
+ * spawn anything, so the modes classify it).
  */
 export function classifyToolCall(input: ToolCallClassificationInput): ToolCallClassification {
   const { toolName, mode } = input;

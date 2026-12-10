@@ -2527,7 +2527,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       dropExtensionUiRequests();
       if (sessionPropIdRef.current === sid) maintainEventsConnected(sid);
       clearSlashCommands();
-      applyExtensionDisplays({ extensionStatuses: [], extensionWidgets: [] });
+      applyExtensionDisplays({ extensionStatuses: [], extensionWidgets: [], extensionFooter: null, extensionHeader: null });
     }
     const [, state] = await Promise.all([
       loadTools(sid),
@@ -2536,6 +2536,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (state && sessionHookMountedRef.current && sessionIdRef.current === sid) {
       setSystemPrompt(state.systemPrompt ?? "");
       syncLiveModel(state);
+      // As `set_tools` does: a rebuilt wrapper's extension displays arrive with this state and
+      // no event repeats them, so the cleared ones come back from it.
+      applyExtensionDisplays(state);
     }
   }, [applyExtensionDisplays, cancelEventStreamGrace, clearSlashCommands, closeEvents, dropExtensionUiRequests, loadTools, maintainEventsConnected, syncLiveModel]);
 
