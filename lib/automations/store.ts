@@ -307,6 +307,44 @@ export function fileExistsAt(path: string): boolean {
   return existsSync(path);
 }
 
+export const INTERRUPTED_RUN_ERROR = "The server stopped before the run finished";
+
+/** Mark any "running" runs not active in this process as failed.
+ *  Runs once at startup so a server restart or crash mid-run cannot leave an
+ *  automation permanently blocked by a stale "running" record. */
+export async function reapInterruptedRuns(options?: {
+  path?: string;
+  now?: number;
+  activeRunIds?: { has(id: string): boolean };
+  reason?: string;
+}): Promise<number> {
+  const path = options?.path ?? automationsPath();
+  if (!fileExistsAt(path)) return 0;
+  const activeRunIds = options?.activeRunIds;
+  const isStale = (run: AutomationRun): boolean =>
+    run.status === "running" && !(activeRunIds?.has(run.id) ?? false);
+  if (!readAutomations(path).runs.some(isStale)) return 0;
+
+  const now = options?.now ?? Date.now();
+  const reason = options?.reason ?? INTERRUPTED_RUN_ERROR;
+  let reaped = 0;
+  await editAutomations((current) => {
+    reaped = 0;
+    const runs = current.runs.map((run) => {
+      if (!isStale(run)) return run;
+      reaped += 1;
+      return {
+        ...run,
+        status: "failed" as const,
+        finishedAt: run.finishedAt ?? now,
+        error: run.error ?? reason,
+      };
+    });
+    return { file: { ...current, runs }, changed: reaped > 0 };
+  }, path);
+  return reaped;
+}
+
 /** Does a finished run's reply hit the automation's silence keywords? An
  *  empty keyword list never silences; matching is case-insensitive substring,
  *  so a prompt can pin an exact marker ("NO_REPLY") for the agent to emit. */

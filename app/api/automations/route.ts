@@ -14,7 +14,12 @@ import {
   type AutomationModel,
   type NotifyChannelTarget,
 } from "@/lib/automations/store";
-import { fireAutomation, syncAutomationsRuntime } from "@/lib/automations/runner";
+import {
+  awaitAutomationsRecovery,
+  fireAutomation,
+  isAutomationRunning,
+  syncAutomationsRuntime,
+} from "@/lib/automations/runner";
 import { readTelegramConfig } from "@/lib/telegram/config-store";
 
 function asSchedule(raw: unknown): Schedule | null {
@@ -83,6 +88,7 @@ function validateDraft(body: Record<string, unknown>): { schedule?: Schedule; na
 
 export async function GET() {
   try {
+    await awaitAutomationsRecovery();
     const file = readAutomations();
     return NextResponse.json({ automations: file.automations, runs: runsOf(file), telegram: telegramPicklist() });
   } catch (error) {
@@ -206,10 +212,11 @@ export async function POST(req: NextRequest) {
       case "run-now": {
         const id = asString(body.id);
         if (!id) return NextResponse.json({ error: "An id is required." }, { status: 400 });
-        const automation = readAutomations().automations.find((entry) => entry.id === id);
+        await awaitAutomationsRecovery();
+        const file = readAutomations();
+        const automation = file.automations.find((entry) => entry.id === id);
         if (!automation) return NextResponse.json({ error: "No such automation." }, { status: 404 });
-        const running = readAutomations().runs.some((run) => run.automationId === id && run.status === "running");
-        if (running) return NextResponse.json({ error: "A run is still going." }, { status: 409 });
+        if (isAutomationRunning(id, file)) return NextResponse.json({ error: "A run is still going." }, { status: 409 });
         syncAutomationsRuntime();
         // Not awaited: the reply says it started; the history shows the rest.
         void fireAutomation(automation, "manual").catch(() => {});
