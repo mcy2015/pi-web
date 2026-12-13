@@ -194,7 +194,10 @@ export interface AutomationTurnHandle {
 
 /** Send one prompt to a wrapper and wait for its turn to settle. Also settles
  *  with an error if the session shuts down before emitting prompt_done so a
- *  run cannot hang forever in "running". */
+ *  run cannot hang forever in "running". A turn pi's own retries gave up on
+ *  still ends with prompt_done, its failure only on the last assistant message:
+ *  that one settles with an error too, so a cut-off reply is never announced
+ *  as the outcome. */
 export async function runAutomationTurn(
   wrapper: AutomationTurnHandle,
   prompt: string,
@@ -202,6 +205,7 @@ export async function runAutomationTurn(
 ): Promise<{ aborted: boolean; lastAssistantText: string }> {
   let aborted = false;
   let lastAssistantText = "";
+  let lastAssistantError: string | null = null;
   let settleDone!: () => void;
   let settleFailed!: (error: Error) => void;
   const done = new Promise<void>((resolve, reject) => {
@@ -213,8 +217,11 @@ export async function runAutomationTurn(
 
   const unsubscribe = wrapper.onEvent((event) => {
     if (event.type === "message_end") {
-      const message = (event as { message?: { role?: string; content?: unknown } }).message;
+      const message = (event as { message?: { role?: string; content?: unknown; stopReason?: string; errorMessage?: string } }).message;
       if (message && message.role === "assistant") {
+        lastAssistantError = message.stopReason === "error"
+          ? message.errorMessage || "The model ended the turn with an error"
+          : null;
         const extracted = agentMessageText(message as { role: string; content: unknown });
         if (extracted.trim() !== "") {
           lastAssistantText = extracted;
@@ -223,7 +230,8 @@ export async function runAutomationTurn(
       }
     } else if (event.type === "prompt_done") {
       if ((event as { aborted?: boolean }).aborted) aborted = true;
-      settleDone();
+      if (lastAssistantError !== null) settleFailed(new Error(`The turn ended with an error: ${lastAssistantError}`));
+      else settleDone();
     } else if (event.type === "prompt_error") {
       settleFailed(new Error((event as { errorMessage?: string }).errorMessage ?? "The turn failed"));
     } else if (event.type === "session_shutdown" || event.type === "session_ended") {
