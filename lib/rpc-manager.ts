@@ -54,7 +54,12 @@ import { resolveShellTools } from "./powershell-settings";
 import { CHAT_ONLY_RESOURCE_LOADER_OPTIONS, contextFilesSystemPrompt } from "./chat-only";
 import { createExactSystemPromptExtension } from "./exact-system-prompt";
 import { prepareGitBranchSource } from "./extension-frame";
-import { createPiWebBuiltinExtensions, createSubagentCodemodeExtension, createSubagentMcpExtensions } from "./builtin-extensions";
+import {
+  createPiWebBuiltinExtensions,
+  createSideChatBuiltinExtensions,
+  createSubagentCodemodeExtension,
+  createSubagentMcpExtensions,
+} from "./builtin-extensions";
 import type { DebugMcpHost, DebugSessionLifecycle, DebugWrapperSnapshot } from "./debug-types";
 import { createReadOnlyMcpPolicyExtension, createSubagentMcpPolicyExtension } from "./mcp-read-only-policy";
 import { createExecutionModeGateExtension } from "./harness/execution-mode-extension"; // fork: execution-mode
@@ -858,6 +863,8 @@ export async function startRpcSession(
     const builtins = subagentResources || chatOnly || sideChatTools
       ? undefined
       : await createPiWebBuiltinExtensions({ agentDir });
+    // A side chat loads only `codemode`, where a normal session loads all three (ADR 0007).
+    const sideBuiltins = sideChatTools ? await createSideChatBuiltinExtensions() : [];
     const subagentCodemode = subagentResources?.codemode
       ? await createSubagentCodemodeExtension({
           agentDir,
@@ -918,7 +925,7 @@ export async function startRpcSession(
         : {
             extensionFactories: [
               llamaCppExtension,
-              ...(builtins?.extensions ?? []),
+              ...(builtins?.extensions ?? sideBuiltins),
               createReadOnlyMcpPolicyExtension(),
               createExecutionModeGateExtension(), // fork: execution-mode
               createPlanQuestionExtension(), // fork: plan-question

@@ -17,6 +17,7 @@ import { BTW_NOTE_CUSTOM_TYPE, parseBtwNoteDetails } from "@/lib/btw-note";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { imageSrc } from "@/lib/image-content";
 import { stripAnsi } from "@/lib/ansi";
+import { sliceText } from "@/lib/text-cut";
 import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
 import { toolClockMs, type ToolClock, type ToolClocks } from "@/lib/tool-clock";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
@@ -1314,15 +1315,22 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
   const imageUnsupportedBy = readImageUnsupportedModel(block.toolName, result?.details);
   const codemodeCallCount = codemode ? codemode.calls.length + codemode.omitted : 0;
   const showWebCard = webCard !== null && !webCardFailed && !isStreamingInput;
+  // Neutral until the call has its final result, as pi's TUI draws a call in
+  // `toolPendingBg` until then: a running card read the same as a finished one (#2062).
+  // A shell's live output is a partial result, so a ticking clock also means running.
+  // A call that will never run keeps its old look.
+  const pending = !isError && !notRun && (result === undefined || (clock !== undefined && "startedAt" in clock));
+  const divider = isError ? "1px solid rgba(248,113,113,0.25)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.2)";
 
   return (
     <div
+      data-tool-state={isError ? "error" : pending ? "pending" : "done"}
       style={{
         borderRadius: 7,
         overflow: "hidden",
         fontSize: 12,
-        border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
-        background: isError ? "rgba(248,113,113,0.05)" : "rgba(34,197,94,0.04)",
+        border: isError ? "1px solid rgba(248,113,113,0.45)" : pending ? "1px solid var(--border)" : "1px solid rgba(34,197,94,0.25)",
+        background: isError ? "rgba(248,113,113,0.05)" : pending ? "var(--bg-subtle)" : "rgba(34,197,94,0.04)",
       }}
     >
       {/* ── Tool call header ── */}
@@ -1346,7 +1354,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
         >
           <span
             title={mcpLabel ? block.toolName : undefined}
-            style={{ color: isError ? "var(--danger)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
+            style={{ color: isError ? "var(--danger)" : pending ? "var(--text-muted)" : "var(--success)", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}
           >
             {mcpLabel ? (
               <>
@@ -1405,7 +1413,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
 
       {/* ── A web plugin's card: shown expanded, and always while it waits on an answer ── */}
       {showWebCard && (expanded || webCard.requestId !== null) && (
-        <div style={{ borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)", background: "var(--bg)" }}>
+        <div style={{ borderTop: divider, background: "var(--bg)" }}>
           <WebCardDock active={webCard.requestId !== null} toolName={webCardTool.name}>{/* fork: plan-question (dock) */}
           <PluginToolCard
             sessionId={webCard.sessionId}
@@ -1428,7 +1436,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             style={{
               padding: "6px 10px 8px",
               background: "var(--bg-subtle)",
-              borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)",
+              borderTop: divider,
             }}
           >
             <ToolFieldRows fields={toolFields} />
@@ -1443,7 +1451,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
               lineHeight: 1.5,
               overflow: "auto",
               background: "var(--bg-subtle)",
-              borderTop: isError ? "1px solid rgba(248,113,113,0.25)" : "1px solid rgba(34,197,94,0.2)",
+              borderTop: divider,
               whiteSpace: "pre-wrap",
               wordBreak: "break-all",
             }}
@@ -1455,7 +1463,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
 
       {/* ── Expanded: the calls a codemode script made ── */}
       {expanded && codemode && (
-        <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} isError={isError} />
+        <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} divider={divider} />
       )}
 
       {/* ── Result images — always visible, independent of the collapsed details ── */}
@@ -1480,14 +1488,14 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
 
       {/* ── Expanded: a pending edit's diff, from its arguments ── */}
       {editPreview && (
-        <div style={{ borderTop: "1px solid rgba(34,197,94,0.15)", background: "var(--bg)" }}>
+        <div style={{ borderTop: divider, background: "var(--bg)" }}>
           <SplitFilesView files={editPreview} />
         </div>
       )}
 
       {/* ── Expanded: applied-patch split diff ── */}
       {expanded && patchFiles && (
-        <div style={{ borderTop: "1px solid rgba(34,197,94,0.15)", background: "var(--bg)" }}>
+        <div style={{ borderTop: divider, background: "var(--bg)" }}>
           <SplitFilesView files={patchFiles} />
         </div>
       )}
@@ -1510,6 +1518,7 @@ function ToolCallBlock({ block, result, notRun, duration, clock, onOpenSubagent,
             text={resultText ?? ""}
             isEmpty={resultIsEmpty}
             isError={isError}
+            pending={pending}
           />
         )
       )}
@@ -1856,7 +1865,7 @@ function getApplyPatchFiles(block: ToolCallContent, result?: ToolResultMessage):
 function summarizeApplyPatchInput(block: ToolCallContent): string | null {
   const paths = extractApplyPatchPaths(getApplyPatchInputText(block.input, block.rawInput));
   if (paths.length === 0) return null;
-  return paths.join(", ").slice(0, 120);
+  return sliceText(paths.join(", "), 0, 120);
 }
 
 function getResultDiff(result: ToolResultMessage): ResultDiff | null {
@@ -1932,16 +1941,18 @@ function ResultImages({ images, isError }: { images: ImageContent[]; isError: bo
   );
 }
 
-function PairedResult({ text, isEmpty, isError }: {
+function PairedResult({ text, isEmpty, isError, pending = false }: {
   text: string;
   isEmpty: boolean;
   isError: boolean;
+  /** A shell's live output, before the call's final result. */
+  pending?: boolean;
 }) {
   const { t } = useI18n();
   return (
     <div
       style={{
-        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : "rgba(34,197,94,0.15)"}`,
+        borderTop: `1px solid ${isError ? "rgba(248,113,113,0.3)" : pending ? "var(--border)" : "rgba(34,197,94,0.15)"}`,
         background: isError ? "rgba(248,113,113,0.04)" : "var(--bg-subtle)",
       }}
     >
@@ -2097,6 +2108,11 @@ function CompactionFileList({ title, files }: { title: string; files: string[] }
   );
 }
 
+/** A collapsed custom message's one-line preview: its first 300 units, never half an emoji. */
+export function customMessagePreview(text: string): string {
+  return sliceText(text, 0, 300).replace(/\s+/g, " ").trim();
+}
+
 function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessage; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
   const { t } = useI18n();
   // Expanded by default: pi's TUI always draws a displayed custom message in full.
@@ -2162,7 +2178,7 @@ function CustomMessageView({ message, cwd, onOpenFile }: { message: CustomMessag
             </span>
             {!contentExpanded && text && (
               <span style={{ color: "var(--text-dim)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
-                {text.slice(0, 300).replace(/\s+/g, " ").trim()}
+                {customMessagePreview(text)}
               </span>
             )}
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, marginLeft: "auto", transform: contentExpanded ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>

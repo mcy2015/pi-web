@@ -41,6 +41,7 @@ import { sendMarkdownText, finalizePreviewRich } from "./rich-send";
 import { takeTurnContext } from "./briefings";
 import type { TelegramStatus } from "./types";
 import { getRpcSession } from "@/lib/rpc-manager";
+import { shortenText } from "@/lib/text-cut";
 
 const POLL_TIMEOUT_SECONDS = 25;
 const MAX_BACKOFF_MS = 60_000;
@@ -320,7 +321,7 @@ function buttonsFor(request: TelegramUiRequest): InlineButton[][] {
     ];
   }
   return (request.options ?? []).slice(0, 8).map((option, index) => [
-    { text: option.length > 60 ? `${option.slice(0, 57)}…` : option, callback_data: `ui:${request.id}:${index}` },
+    { text: shortenText(option, 58), callback_data: `ui:${request.id}:${index}` },
   ]);
 }
 
@@ -793,7 +794,7 @@ async function handleUpdate(token: string, update: TelegramUpdate): Promise<void
             onProgress: (partial: string) => {
               const preview = previewOf(chatId);
               const shown = partial.length > TELEGRAM_MESSAGE_LIMIT - 10
-                ? `${partial.slice(0, TELEGRAM_MESSAGE_LIMIT - 12)}…\n▍`
+                ? `${shortenText(partial, TELEGRAM_MESSAGE_LIMIT - 11)}\n▍`
                 : `${partial}\n▍`;
               if (preview.messageId === null || previewWantsEdit(preview, shown)) {
                 void editPreview(token, chatId, shown);

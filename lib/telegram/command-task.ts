@@ -12,6 +12,7 @@ import { buildMenuKeyboard, newMenuToken, type MenuOption, type TelegramMenuRegi
 import { listAllSessions } from "@/lib/session-reader";
 import type { SessionInfo } from "@/lib/types";
 import { getRpcSession, startRpcSession } from "@/lib/rpc-manager";
+import { shortenText } from "@/lib/text-cut";
 
 const TURN_RUNNING_NOTICE = "⏳ A turn is running — try again after it finishes.";
 
@@ -37,7 +38,7 @@ async function notice(token: string, chatId: number, text: string): Promise<void
 function sessionLabel(session: SessionInfo): string {
   const firstLine = (session.name ?? session.firstMessage ?? "").trim().split("\n")[0].replace(/\s+/g, " ").trim();
   const label = firstLine !== "" ? firstLine : "(no messages)";
-  return label.length > LABEL_MAX_CHARS ? `${label.slice(0, LABEL_MAX_CHARS - 1)}…` : label;
+  return shortenText(label, LABEL_MAX_CHARS);
 }
 
 /**

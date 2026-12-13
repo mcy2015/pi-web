@@ -200,8 +200,10 @@ export function markdownToTelegramHtml(text: string): string {
   out = out.replace(/`([^`\n]+)`/g, "<code>$1</code>");
   out = out.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
   out = out.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
-  // The lookarounds keep a lone * from pairing with one half of a ** pair.
-  out = out.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<i>$1</i>");
+  // The lookarounds keep a lone * from pairing with one half of a ** pair. No
+  // lookbehind (lint: old Safari cannot parse one): the leading `^|[^\*]` group
+  // stands in for it and is kept in the replacement.
+  out = out.replace(/(^|[^\*])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>");
   out = out.replace(/^#{1,6}[ \t]+(.+)$/gm, "<b>$1</b>");
   // Telegram has no list markup; a leading -/*/+ reads as a stray hyphen, so
   // bullets become real • characters (indent kept for nesting). Runs after

@@ -12,6 +12,7 @@ import {
 } from "./session-reader";
 import type { SharedSessionSnapshot } from "./share-types";
 import type { AgentMessage, SessionEntry } from "./types";
+import { shortenText } from "./text-cut";
 import { inlineImageData } from "./image-content";
 
 export const MAX_SHARE_SNAPSHOT_BYTES = 25 * 1024 * 1024;
@@ -89,7 +90,7 @@ export function snapshotTitle(
 ): string {
   if (sessionName) return sessionName;
   const first = firstUserText(messages).trim();
-  if (first) return first.length > 80 ? `${first.slice(0, 80)}…` : first;
+  if (first) return shortenText(first, 81);
   return sessionId;
 }
 

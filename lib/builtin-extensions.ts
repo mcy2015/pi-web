@@ -510,6 +510,11 @@ export interface PiWebBuiltinExtensions {
   mcpHost: McpHost | undefined;
 }
 
+/** `builtin:codemode` as a normal session loads it: empty while the sandbox cannot run scripts. */
+function codemodeBuiltin(sandbox: BuiltinFeatureStatus): InlineExtension {
+  return builtin("codemode", sandbox.available ? createCodemodeExtension() : unavailableExtension);
+}
+
 /** The built-in extensions of a normal session and the host that feeds the MCP one. */
 export async function createPiWebBuiltinExtensions(
   options: PiWebBuiltinExtensionsOptions,
@@ -522,11 +527,29 @@ export async function createPiWebBuiltinExtensions(
   });
   return {
     extensions: [
-      builtin("codemode", sandbox.available ? createCodemodeExtension() : unavailableExtension),
+      codemodeBuiltin(sandbox),
       builtin("todo", createTodoExtension()),
-      builtin("plan-files", createPlanFilesExtension()), // fork: plan-files
+      builtin("plan-files", createPlanFilesExtension()), // fork: plan-files (the fork's todo built-in rides beside it)
       ...extensions,
     ],
     mcpHost,
   };
+}
+
+/**
+ * A side chat's built-ins (ADR 0007): `codemode`, loaded as a normal session loads it,
+ * in the same place. Its `prepareLoadout` hook is what shapes a Code mode parent's requests
+ * (under `codemode.mode: "only"` it hides the direct tools' declarations), so without it the
+ * side chat's first request differs from the parent's from its head. No `tool-search` or `mcp`:
+ * a side chat connects no MCP server.
+ *
+ * fork: todo — the fork's `todo` built-in rides a side chat as well. The parent's transcript
+ * declares its tools in the branch's first system message, and a `prepareLoadout` hook can hide
+ * only the declarations of tools the session itself has: without the built-in, `TodoWrite` and
+ * `TodoRead` stayed declared in the side chat's request while its parent's, under
+ * `codemode.mode: "only"`, names `codemode` alone. Declared is not runnable: the side tool
+ * policy still bounds the calls to `sideExecutableToolNames()`.
+ */
+export async function createSideChatBuiltinExtensions(): Promise<InlineExtension[]> {
+  return [codemodeBuiltin(await checkCodemodeSandbox()), builtin("todo", createTodoExtension())]; // fork: todo
 }

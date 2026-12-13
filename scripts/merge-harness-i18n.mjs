@@ -2,7 +2,7 @@
 // Merges the harness layer's UI copy into the built-in locale packages.
 //
 // The three UI tasks of a wave work in parallel, so they must not all edit
-// lib/i18n/messages/{en,zh-CN,zh-TW,ko}.ts. Each writes its strings to a fragment
+// lib/i18n/messages/{en,zh-CN,zh-TW,ko,ru}.ts. Each writes its strings to a fragment
 // lib/harness/i18n-<module>.json shaped { "<key>": { "en", "zh-CN", "zh-TW" } },
 // and this script (run by the main session at integration) inserts the missing
 // keys at the top of each package's message object. Existing keys are left
@@ -11,8 +11,8 @@
 // Package shapes (upstream v0.21.0, #1902): en.ts names its object
 // (`export const enMessages = {`, the keys are `MessageKey`'s and a missing
 // key fails tsc); the other locales inline it after `messages: {`. A fragment
-// may carry a "ko" string; without one the Korean package gets the English text
-// (the type needs every key), so translate it there by hand.
+// may carry a "ko" or "ru" string; without one that package gets the English
+// text (the type needs every key), so translate it there by hand.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,7 @@ const packages = {
   "zh-CN": join(root, "lib", "i18n", "messages", "zh-CN.ts"),
   "zh-TW": join(root, "lib", "i18n", "messages", "zh-TW.ts"),
   ko: join(root, "lib", "i18n", "messages", "ko.ts"),
+  ru: join(root, "lib", "i18n", "messages", "ru.ts"),
 };
 /** The line after which a package's keys start, by package shape. */
 const anchors = [
@@ -54,6 +55,9 @@ for (const name of fragments) {
     }
     if (typeof value.ko !== "string" || value.ko.length === 0) {
       value.ko = value.en; // Korean gets the English text until it is translated in ko.ts
+    }
+    if (typeof value.ru !== "string" || value.ru.length === 0) {
+      value.ru = value.en; // Russian likewise, until it is translated in ru.ts
     }
     if (keys.has(key)) throw new Error(`${name}: duplicate key "${key}"`);
     keys.set(key, value);

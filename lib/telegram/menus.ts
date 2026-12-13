@@ -2,9 +2,10 @@
 // `m:` callback-data encoding the buttons carry, and a registry of pending
 // menus (one per chat and kind) that resolves button presses. Pure logic with
 // no Telegram calls, so later command phases (/reply, /project, /task) reuse
-// it unchanged; bot-api's button type is the only import.
+// it unchanged; bot-api's button type and lib/text-cut.ts are the only imports.
 
 import type { InlineButton } from "./bot-api";
+import { shortenText } from "../text-cut";
 
 export type TelegramMenuKind = "model" | "think" | "reply" | "project" | "task";
 
@@ -95,7 +96,7 @@ export class TelegramMenuRegistry {
 }
 
 function truncateButtonText(text: string): string {
-  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+  return shortenText(text, 60);
 }
 
 /**
