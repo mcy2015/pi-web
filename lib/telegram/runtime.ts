@@ -321,7 +321,7 @@ function buttonsFor(request: TelegramUiRequest): InlineButton[][] {
     ];
   }
   return (request.options ?? []).slice(0, 8).map((option, index) => [
-    { text: shortenText(option, 58), callback_data: `ui:${request.id}:${index}` },
+    { text: option.length > 60 ? shortenText(option, 58) : option, callback_data: `ui:${request.id}:${index}` },
   ]);
 }
 

@@ -528,8 +528,8 @@ export async function createPiWebBuiltinExtensions(
   return {
     extensions: [
       codemodeBuiltin(sandbox),
-      builtin("todo", createTodoExtension()),
-      builtin("plan-files", createPlanFilesExtension()), // fork: plan-files (the fork's todo built-in rides beside it)
+      builtin("todo", createTodoExtension()), // fork: todo
+      builtin("plan-files", createPlanFilesExtension()), // fork: plan-files
       ...extensions,
     ],
     mcpHost,
