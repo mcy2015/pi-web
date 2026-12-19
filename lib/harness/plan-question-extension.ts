@@ -354,6 +354,13 @@ export function createPlanQuestionExtension(): InlineExtension {
       label: "Plan question",
       description: "Ask one to three structured questions only when the latest effective Plan contract explicitly says /plan mode is active. Tool visibility alone does not activate Plan mode. Never call for ordinary planning requests, the writing-plans skill, roadmaps, checklists, or plan-file work.",
       parameters: PLAN_MODE_QUESTION_PARAMS,
+      // It waits for a person, so the model calls it and a codemode script never does: a script's
+      // nested call has no card of its own to answer in (the rule examples/pi-ask-user gives its
+      // tool). pi-plan-mode's own registration carries no exposure, which reads as direct, and
+      // codemode's "only" mode hides every direct tool's declaration from the requests — there the
+      // model could not ask at all. With "model-only" the declaration stays, as `ask_user`'s does
+      // below; the fork's one departure from the package's registration.
+      exposure: "model-only",
 
       async execute(toolCallId, params, _signal, _onUpdate, ctx) {
         const branch = () => ctx.sessionManager.getBranch();
