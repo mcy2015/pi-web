@@ -6,6 +6,8 @@ This fork is a personal Agent Development Environment (ADE) built on pi, not the
 
 - New features live in fork-local files (`lib/harness/*`, `app/api/harness/**`, `app/api/sessions/[id]/mode/route.ts` and `app/api/sessions/[id]/plan/route.ts`, the harness components). Upstream files get registration points only (≤ 10 lines each), listed in [docs/fork-upstream-touchpoints.md](docs/fork-upstream-touchpoints.md); re-check that list after every upstream merge and mark each point with a trailing `// fork: <module>` comment.
 - Session state goes in `pi-web:` custom entries; global fork state goes in `~/.pi/pi-web-harness.json`, never in new keys of `~/.pi/pi-web-session-state.json`.
+
+This Mac serves the fork through the fork's Mac app (`/Applications/Pi Web.app`, port 30141; the launchd agent and the global npm install are retired, 2026-12-19). Ship an update with `scripts/update-mac-app.sh` (no args: the published npm version; `--local`: this working tree via `npm pack`); it rebuilds, swaps into /Applications and restarts through a detached launchd job, because the upgrading session may itself run inside the app.
 - Approvals are `tool_call` gate extensions (inline factories for security gates, never `builtin()`), never replacements of pi's built-in tools.
 - Harness layer notes: [docs/agents/harness.md](docs/agents/harness.md). The plan lives outside the repo (`pi-web-ide-plan.zh-CN.md` in the workspace root).
 
