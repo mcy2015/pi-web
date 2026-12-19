@@ -13,7 +13,7 @@
 import AppKit
 
 let appName = "Pi Web"
-let defaultPort = "30142" // fork: this Mac keeps the launchd service on 30141; the fork app owns 30142
+let defaultPort = "30141"
 
 /// Text in the user's macOS language, from the bundle's <lang>.lproj/Localizable.strings
 /// (the languages of Pi Web's own interface). The app name is never translated.
