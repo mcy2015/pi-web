@@ -59,6 +59,10 @@ export interface ComposerKeyState {
   dictationSupported?: boolean;
   // fork: execution-mode — an execution mode is at hand, so Shift+Tab cycles it while no menu is open.
   executionMode?: boolean;
+  // fork: execution-mode — the selection touches Markdown list items, which Shift+Tab moves back out a
+  // level (upstream #2138, carried out where the native key is handled): the mode's cycle waits for a
+  // Shift+Tab elsewhere in the draft.
+  listItemsAtSelection?: boolean;
 }
 
 export type SlashDirection = "up" | "down" | "left" | "right";
@@ -130,8 +134,9 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
   const menusTakeKeys = !state.extensionUiOpen && !isComposing;
   const accepts = key === "Tab" || acceptShortcut;
 
-  // fork: execution-mode — Shift+Tab cycles the execution mode while no completion menu is open.
-  if (key === "Tab" && event.shiftKey && state.executionMode && menusTakeKeys
+  // fork: execution-mode — Shift+Tab cycles the execution mode while no completion menu is open and
+  // the selection is not on list items (theirs moves them out a level).
+  if (key === "Tab" && event.shiftKey && state.executionMode && menusTakeKeys && !state.listItemsAtSelection
     && state.argumentCompletions.items.length === 0 && !state.history.open && !state.slash.open && !state.at.open && !state.hash.open) {
     return { type: "cycleExecutionMode" };
   }
@@ -158,12 +163,12 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
     if (accepts && history.items[history.index]) return { type: "applyHistory", index: history.index };
   }
 
-  // The slash menu keeps its keys during a composition too, as it always has.
-  if (state.slash.open && !state.extensionUiOpen) {
-    const direction = SLASH_ARROWS[key];
-    if (direction) return { type: "moveSlash", direction };
-    if (key === "Escape") return { type: "closeSlash" };
+  // A loading menu can be dismissed, but cannot navigate until it has rows.
+  if (state.slash.open && menusTakeKeys) {
     const selected = state.slash.selected;
+    const direction = SLASH_ARROWS[key];
+    if (direction && selected) return { type: "moveSlash", direction };
+    if (key === "Escape") return { type: "closeSlash" };
     if (key === "Tab" && selected) return { type: "applySlash" };
     if (acceptShortcut && selected) {
       return sendShortcut && submitsSlashCommandOnEnter(state.value, selected, state.isStreaming)
@@ -184,10 +189,12 @@ export function composerKeyAction(event: ComposerKeyEvent, state: ComposerKeySta
 
   const { hash } = state;
   if (hash.open && menusTakeKeys) {
-    if (key === "ArrowDown") return { type: "selectHash", index: cycleListIndex(hash.index, hash.items.length, 1) };
-    if (key === "ArrowUp") return { type: "selectHash", index: cycleListIndex(hash.index, hash.items.length, -1) };
     if (key === "Escape") return { type: "closeHash" };
-    if (accepts && hash.items[hash.index]) return { type: "applyHash", index: hash.index };
+    if (hash.items[hash.index]) {
+      if (key === "ArrowDown") return { type: "selectHash", index: cycleListIndex(hash.index, hash.items.length, 1) };
+      if (key === "ArrowUp") return { type: "selectHash", index: cycleListIndex(hash.index, hash.items.length, -1) };
+      if (accepts) return { type: "applyHash", index: hash.index };
+    }
   }
 
   if (key === "ArrowUp" && !isComposing && !state.isStreaming && history.items.length > 0 && state.value.trim().length === 0) {

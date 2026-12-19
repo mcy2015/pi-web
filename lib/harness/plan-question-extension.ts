@@ -19,7 +19,7 @@ import { defineTool, type ExtensionFactory, type InlineExtension } from "@earend
 import { Type } from "typebox";
 import { ASK_USER_TOOL_NAME } from "../tool-presets";
 import { WEB_CARD_CHANNEL, WEB_CLAIM_CHANNEL } from "../web-plugins";
-import { type Answer, DECLINED, formatAnswers, MAX_OTHER_CHARS, normalizeAnswers, type Question, questionsProblem } from "./plan-question-answers";
+import { type Answer, DECLINED, formatAnswers, MAX_OTHER_CHARS, NOT_SHOWN, normalizeAnswers, type Question, prepareArguments, questionsProblem } from "./plan-question-answers";
 import { PlanQuestionQuestionnaire } from "./plan-question-questionnaire";
 
 // The name lives in lib/tool-presets.ts (a module with no pi import) so that a tool pin may
@@ -257,7 +257,7 @@ type AskUserResult = {
  * `question`, a `header`, 2–4 options of `label` + `description`, and an optional `multiSelect`.
  */
 const OptionSchema = Type.Object({
-  label: Type.String({ description: "The choice itself, 1 to 5 words" }),
+  label: Type.String({ description: "The choice itself, 1 to 5 words. On the option you recommend, if any, end it with \"(Recommended)\" in the user's language" }),
   description: Type.String({ description: "What picking it means, or what it implies" }),
 });
 
@@ -269,7 +269,7 @@ const QuestionSchema = Type.Object({
     maxItems: 4,
     description: "2 to 4 distinct choices. Do not add an \"Other\" choice: the person can always write their own answer",
   }),
-  multiSelect: Type.Optional(Type.Boolean({ description: "Let the person pick several options" })),
+  multiSelect: Type.Optional(Type.Boolean({ description: "Let the person pick several options; phrase the question so it says several may apply" })),
 });
 
 export const ASK_USER_PARAMS = Type.Object({
@@ -406,8 +406,13 @@ export function createPlanQuestionExtension(): InlineExtension {
         + "ambiguous or underspecified and the answer changes what you do next: unclear requirements, a choice "
         + "between approaches with real trade-offs, or a preference only the user can state. Give each question 2 to "
         + "4 concrete options with a short description of what each implies. "
+        + "If one option is your recommendation, list it first and end its label with \"(Recommended)\". "
+        + "Write the questions, headers and options in the language the user writes in. "
+        + "Make each question stand on its own: the user may see only the questions, so name what you are asking "
+        + "about in the question itself. "
         + "The user can always answer in their own words instead. "
-        + "Do not use it for facts you can find out yourself, or to ask permission for routine steps. "
+        + "If they decline, stop and wait for them; do not ask again or guess. "
+        + "Do not use it for facts you can find out yourself, for choices with a conventional default, or to ask permission for routine steps. "
         // Pi Web's own sentence (the rest is examples/pi-ask-user's): a person who says 向我提问 wants the
         // card, not the question in prose — GLM answered in prose without it.
         + "Whenever the person asks you to ask them something (\u201c向我提问\u201d, \u201c问我几个问题\u201d, \"ask me\"), use this tool "
@@ -416,17 +421,21 @@ export function createPlanQuestionExtension(): InlineExtension {
       promptGuidelines: [
         "Use ask_user instead of guessing when a request is ambiguous and the answer changes what you do; ask related questions together in one call.",
         "Use ask_user only for decisions that are the user's to make, not for facts you can find out with your other tools.",
-        // Pi Web's own (the first two are examples/pi-ask-user's).
+        "Write ask_user's questions and options in the user's language, and mark the option you recommend, if any, as described in the tool.",
+        // Pi Web's own (the first three are examples/pi-ask-user's).
         "When the person asks you to ask them a question, call ask_user; never put the questions in plain text instead or repeat them around the call.",
       ],
       parameters: ASK_USER_PARAMS,
-
+      // It waits for a person, so the model calls it and a codemode script never does: a script's
+      // nested call has no card or panel of its own to answer in (examples/pi-ask-user's rule).
+      exposure: "model-only",
+      prepareArguments: (args: unknown) => prepareArguments(args) as { questions: Question[] },
       async execute(toolCallId, params, _signal, _onUpdate, ctx): Promise<AskUserResult> {
         const questions: Question[] = params.questions;
         const problem = questionsProblem(questions);
         if (problem) throw new Error(problem);
         if (!ctx.hasUI) {
-          return { content: [{ type: "text", text: "Questions need an interactive session." }], details: { questions, answers: null } };
+          return { content: [{ type: "text", text: NOT_SHOWN }], details: { questions, answers: null } };
         }
 
         const value = await ctx.ui.custom<Answer[] | undefined>((tui, theme, _keybindings, done) => {

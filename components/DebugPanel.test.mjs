@@ -734,8 +734,9 @@ test("the Debug button only toggles its panel, left of the session stats", () =>
   assert.match(button, /if \(!showChat\) return null;/);
   assert.notEqual(enLocale.messages["debug.title"], enLocale.messages["session.title"], "e2e finds the stats button by its own name");
 
-  // Desktop: after the chat's actions, the Usage/Debug/session-usage group right-aligned as one box.
-  assert.match(shellSource, /\{!isMobile && renderChatToolbarActions\(false\)\}\s*\{\/\* Usage, Debug and the session's usage numbers share one right-aligned group\. \*\/\}\s*\{!isMobile && showChat && \(\s*<div style=\{\{ marginLeft: "auto"[^}]*borderLeft: "1px solid var\(--border\)"/);
+  // Desktop: after the chat's actions and the session title (upstream #2136), the Usage/Debug/session-usage
+  // group right-aligned as one box; the title grows into the free space ahead of that group.
+  assert.match(shellSource, /\{renderChatToolbarActions\(false\)\}\s*\{renderTopBarSessionTitle\(\)\}\s*\{\/\* Usage, Debug and the session's usage numbers share one right-aligned group\. \*\/\}\s*\{showChat && \(\s*<div style=\{\{ marginLeft: "auto"[^}]*borderLeft: "1px solid var\(--border\)"/);
   assert.match(shellSource, /\{renderUsageButton\(false\)\}\s*\{renderDebugButton\(false\)\}\s*\{renderSessionStatsButton\(false\)\}/);
   assert.match(button, /marginLeft: 0,/);
   const stats = between(shellSource, "const renderSessionStatsButton = (mobile: boolean) => {", "const renderDebugButton");

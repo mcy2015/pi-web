@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 
 registerHooks({
@@ -18,7 +20,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { countToolCalls, previewText, measureTurns, turnsAbove } = await jiti.import("./ChatMinimap.tsx");
+const { AssistantOutline, countToolCalls, previewText, measureTurns, turnsAbove } = await jiti.import("./ChatMinimap.tsx");
 
 test("the card shows a reply's text without its markdown", () => {
   const markdown = String.raw`## Done
@@ -207,4 +209,22 @@ test("the first tick's card counts the turns above it, and a turn from the page 
   assert.equal(turnsAbove({ userMessage: null }, 3), 2, "the server counts the page-above turn itself");
   assert.equal(turnsAbove({ userMessage: null }, 1), 0);
   assert.equal(turnsAbove({ userMessage: null }, 0), 0, "never below zero");
+});
+
+test("the shared outline renders headings and first paragraphs as jump buttons", () => {
+  const headings = renderToStaticMarkup(
+    React.createElement(AssistantOutline, {
+      markdown: "# Heading",
+      onAnswerClick() {},
+    }),
+  );
+  assert.match(headings, /class="heading"/);
+  assert.match(headings, /data-preview-heading-index="0"/);
+  const paragraph = renderToStaticMarkup(
+    React.createElement(AssistantOutline, {
+      markdown: "Paragraph text",
+      onAnswerClick() {},
+    }),
+  );
+  assert.match(paragraph, /class="paragraph"/);
 });

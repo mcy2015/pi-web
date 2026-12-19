@@ -1,9 +1,13 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useRef, useState, useCallback, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
+import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
+import rehypeKatex from "rehype-katex";
+import { markdownRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
 import { hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
+import { type NodeInfo } from "@/hooks/useTurnNavigation";
 import styles from "./ChatMinimap.module.css";
 
 interface Props {
@@ -52,7 +56,9 @@ export interface TurnInfo {
   toolCount: number;
 }
 
-interface NodeInfo {
+/** A tick: one measured turn at its index in the rail. (Not upstream's TickNode of useTurnNavigation:
+ *  the rail reads the turn's plain text, the shared list below reads markdown.) */
+interface TickNode {
   targetTurn: TurnInfo;
   index: number;
 }
@@ -200,7 +206,7 @@ export function turnsAbove(first: TurnInfo | undefined, turnsBefore: number): nu
   return first?.userMessage === null ? Math.max(0, turnsBefore - 1) : turnsBefore;
 }
 
-function createTurnNodes(turns: TurnInfo[]): NodeInfo[] {
+function createTurnNodes(turns: TurnInfo[]): TickNode[] {
   return turns.map((turn, index) => ({ targetTurn: turn, index }));
 }
 
@@ -220,6 +226,255 @@ function tickWidth(distance: number): number {
   return 8;
 }
 
+// ---- The shared turn list (upstream #2115) ------------------------------------------
+// MobileMinimap, the phone's full-screen turn navigator, renders ChatMinimapTurnsList
+// through useTurnNavigation's nodes; it lives here as upstream keeps it, so the import
+// stays "./ChatMinimap". The desktop rail below (the fork's ruler) measures its own turns
+// (measureTurns) and does not use this list.
+function PreviewHeading({
+  level,
+  children,
+  headingIndex,
+  onClick,
+  className,
+}: {
+  level: 1 | 2 | 3;
+  children: React.ReactNode;
+  headingIndex: number | null;
+  onClick?: (headingIndex: number) => void;
+  className: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={className}
+      dir="auto"
+      data-level={level}
+      data-preview-heading-index={headingIndex ?? undefined}
+      disabled={headingIndex === null || !onClick}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (headingIndex !== null) onClick?.(headingIndex);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface PreviewAstNode {
+  type?: string;
+  depth?: number;
+  data?: {
+    hProperties?: Record<string, unknown>;
+  };
+}
+
+function remarkPreviewOutline() {
+  return (tree: { children?: PreviewAstNode[] }) => {
+    if (!Array.isArray(tree.children)) return;
+    const headings = tree.children.filter((node) => (
+      node.type === "heading" && typeof node.depth === "number" && node.depth <= 3
+    ));
+    if (headings.length > 0) {
+      headings.forEach((node, headingIndex) => {
+        node.data = {
+          ...node.data,
+          hProperties: {
+            ...node.data?.hProperties,
+            "data-preview-heading-index": headingIndex,
+          },
+        };
+      });
+      tree.children = headings;
+      return;
+    }
+    const firstParagraph = tree.children.find((node) => node.type === "paragraph");
+    tree.children = firstParagraph ? [firstParagraph] : [];
+  };
+}
+
+const previewRemarkPlugins = [
+  ...(markdownRemarkPlugins ?? []),
+  remarkPreviewOutline,
+];
+const previewRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
+  [rehypeKatex, { throwOnError: false, strict: false }],
+];
+
+function getPreviewHeadingIndex(node: unknown): number | null {
+  const properties = (node as { properties?: Record<string, unknown> } | undefined)?.properties;
+  const value = properties?.dataPreviewHeadingIndex ?? properties?.["data-preview-heading-index"];
+  if (typeof value === "number") return value;
+  if (typeof value === "string" && /^\d+$/.test(value)) return Number(value);
+  return null;
+}
+
+export const AssistantOutline = memo(function AssistantOutline({
+  markdown,
+  onHeadingClick,
+  onAnswerClick,
+}: {
+  markdown: string;
+  onHeadingClick?: (headingIndex: number) => void;
+  onAnswerClick?: () => void;
+}) {
+  const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+  if (!markdown) return null;
+  return (
+    <div className={styles.outline}>
+      <ReactMarkdown
+        remarkPlugins={previewRemarkPlugins}
+        rehypePlugins={previewRehypePlugins}
+        components={{
+          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
+          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
+          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
+          h4: () => null,
+          h5: () => null,
+          h6: () => null,
+          p: ({ children }) => (
+            <button
+              type="button"
+              className={styles.paragraph}
+              dir="auto"
+              onClick={onAnswerClick}
+            >
+              {children}
+            </button>
+          ),
+          blockquote: () => null,
+          ul: () => null,
+          ol: () => null,
+          pre: () => null,
+          table: () => null,
+          hr: () => null,
+          a: ({ children }) => <>{children}</>,
+          code: ({ children }) => <>{children}</>,
+        }}
+      >
+        {normalizedMarkdown}
+      </ReactMarkdown>
+    </div>
+  );
+});
+
+interface ChatMinimapTurnsListProps {
+  nodes: readonly NodeInfo[];
+  turnsBefore: number;
+  activeIndex: number | null;
+  touch?: boolean;
+  emptyLabel?: string;
+  onEarlier: () => void;
+  onSelectTurn: (node: NodeInfo) => void;
+  onSelectAssistant: (node: NodeInfo, assistantIndex: number) => void;
+  onSelectHeading: (node: NodeInfo, assistantIndex: number, headingIndex: number) => void;
+}
+
+export const ChatMinimapTurnsList = memo(function ChatMinimapTurnsList({
+  nodes,
+  turnsBefore,
+  activeIndex,
+  touch = false,
+  emptyLabel,
+  onEarlier,
+  onSelectTurn,
+  onSelectAssistant,
+  onSelectHeading,
+}: ChatMinimapTurnsListProps) {
+  const { t } = useI18n();
+  const preview = !touch;
+  return (
+    <div className={styles.list} data-touch={touch ? "true" : undefined}>
+      {turnsBefore > 0 && (
+        <button
+          type="button"
+          className={styles.earlier}
+          data-minimap-preview-earlier={preview ? "" : undefined}
+          data-turn-earlier={touch ? "" : undefined}
+          onClick={onEarlier}
+        >
+          {t("chatMinimap.earlierTurns", { count: turnsBefore })}
+        </button>
+      )}
+      {nodes.length === 0 && emptyLabel ? (
+        <div className={styles.empty}>{emptyLabel}</div>
+      ) : nodes.map((node) => {
+        const isActive = activeIndex === node.index;
+        const hidden = isHiddenCustomMessage(node.targetTurn.userMessage);
+        return (
+          <div
+            key={node.index}
+            className={styles.turn}
+            data-turn-index={node.index}
+            data-minimap-preview-index={preview ? node.index : undefined}
+            data-located={preview && isActive ? "true" : undefined}
+            data-turn-active={touch && isActive ? "" : undefined}
+          >
+            <span className={styles.number}>
+              <span aria-hidden="true">
+                {String(turnsBefore + node.index + 1).padStart(2, "0")}
+              </span>
+              {node.targetTurn.toolCount > 0 && (
+                <span
+                  className={styles.toolBadge}
+                  role="img"
+                  title={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
+                  aria-label={t("chatMinimap.toolCalls", { count: node.targetTurn.toolCount })}
+                >
+                  {node.targetTurn.toolCount > 99 ? "99+" : node.targetTurn.toolCount}
+                </span>
+              )}
+            </span>
+            <div className={styles.content}>
+              <button
+                type="button"
+                className={styles.user}
+                data-minimap-preview-user={preview ? node.index : undefined}
+                aria-current={touch && isActive ? "location" : undefined}
+                onClick={() => onSelectTurn(node)}
+              >
+                <span className={styles.userText}>
+                  {hidden
+                    ? t("chatMinimap.extensionTurn", {
+                      type: (node.targetTurn.userMessage as CustomMessage).customType,
+                    })
+                    : getUserPreview(node.targetTurn.userMessage)}
+                </span>
+              </button>
+              {node.targetTurn.assistantPreviews.map((assistant, assistantIndex) => (
+                <div
+                  key={assistantIndex}
+                  className={styles.assistant}
+                  data-turn-assistant={touch ? `${node.index}-${assistantIndex}` : undefined}
+                >
+                  <button
+                    type="button"
+                    className={styles.assistantJump}
+                    data-minimap-preview-assistant={preview ? `${node.index}-${assistantIndex}` : undefined}
+                    onClick={() => onSelectAssistant(node, assistantIndex)}
+                    aria-label={t("chatMinimap.locateAssistant")}
+                    title={t("chatMinimap.locateAssistant")}
+                  >
+                    A
+                  </button>
+                  <AssistantOutline
+                    markdown={assistant.markdown}
+                    onAnswerClick={() => onSelectAssistant(node, assistantIndex)}
+                    onHeadingClick={(headingIndex) => (
+                      onSelectHeading(node, assistantIndex, headingIndex)
+                    )}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
 export const ChatMinimap = memo(function ChatMinimap({
   messages,
   getStreamingMessage,
@@ -231,7 +486,7 @@ export const ChatMinimap = memo(function ChatMinimap({
 }: Props) {
   const { t } = useI18n();
   const [visible, setVisible] = useState(false);
-  const [allNodes, setAllNodes] = useState<NodeInfo[]>([]);
+  const [allNodes, setAllNodes] = useState<TickNode[]>([]);
   const [railHeight, setRailHeight] = useState(0);
   const [hovered, setHovered] = useState(false);
   /** The pointer's y inside the rail, null once it left. */
@@ -241,7 +496,7 @@ export const ChatMinimap = memo(function ChatMinimap({
   const containerRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const cardHeightRef = useRef(0);
-  const allNodesRef = useRef<NodeInfo[]>([]);
+  const allNodesRef = useRef<TickNode[]>([]);
   const layoutRef = useRef<TickLayout>({ top: 0, pitch: TICK_PITCH });
   const previewHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingNavigationRef = useRef<{
@@ -410,7 +665,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     return () => clearTimeout(timeout);
   }, [messages.length, turnAnchors, measureNodes, syncSize]);
 
-  const scrollToNode = useCallback((node: NodeInfo, behavior: ScrollBehavior) => {
+  const scrollToNode = useCallback((node: TickNode, behavior: ScrollBehavior) => {
     const scrollEl = scrollContainer.current;
     if (!scrollEl) return;
     if (node.targetTurn.scrollTop === null) {
@@ -425,7 +680,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     scrollEl.scrollTo({ top: targetTop, behavior });
   }, [onRevealHistory, scrollContainer]);
 
-  const scrollToAssistant = useCallback((node: NodeInfo, assistantIndex: number) => {
+  const scrollToAssistant = useCallback((node: TickNode, assistantIndex: number) => {
     const scrollEl = scrollContainer.current;
     if (!scrollEl) return;
     const assistantElement = node.targetTurn.assistantPreviews[assistantIndex]?.element;
@@ -442,7 +697,7 @@ export const ChatMinimap = memo(function ChatMinimap({
   }, [anchorTop, jumpTo, onRevealHistory, scrollContainer]);
 
   /** The tick under a y inside the rail; beyond the ticks, the first or last. */
-  const findNearestNode = useCallback((y: number): NodeInfo | null => {
+  const findNearestNode = useCallback((y: number): TickNode | null => {
     const count = allNodesRef.current.length;
     if (count === 0) return null;
     const { top, pitch } = layoutRef.current;
@@ -450,7 +705,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     return allNodesRef.current[Math.max(0, Math.min(count - 1, rawIndex))];
   }, []);
 
-  const clampCardTop = useCallback((node: NodeInfo, cardHeight: number) => {
+  const clampCardTop = useCallback((node: TickNode, cardHeight: number) => {
     const { top, pitch } = layoutRef.current;
     const rail = containerRef.current?.clientHeight ?? 0;
     const tickTop = top + node.index * pitch;
@@ -553,7 +808,7 @@ export const ChatMinimap = memo(function ChatMinimap({
       onMouseMove={(event) => updatePointer(event.clientY)}
     >
       {turnsBefore > 0 && allNodes.length > 0 && (
-        <div data-minimap-earlier="" className={styles.earlier} style={{ top: stripTop - 13 }} />
+        <div data-minimap-earlier="" className={styles.earlierTicks} style={{ top: stripTop - 13 }} />
       )}
 
       {allNodes.map((node) => {
