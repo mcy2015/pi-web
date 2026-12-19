@@ -13,7 +13,7 @@
 import AppKit
 
 let appName = "Pi Web"
-let defaultPort = "30141"
+let defaultPort = "30142" // fork: this Mac keeps the launchd service on 30141; the fork app owns 30142
 
 /// Text in the user's macOS language, from the bundle's <lang>.lproj/Localizable.strings
 /// (the languages of Pi Web's own interface). The app name is never translated.
@@ -174,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         ]
         process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
         var serverEnv = env
+        serverEnv["PORT"] = port  // fork: the payload must listen on the port this app chose (upstream only passed an inherited PORT through)
         serverEnv["PI_WEB_APP_PID"] = String(getpid())  // read by exit-with-app.cjs
         process.environment = serverEnv
         process.standardInput = FileHandle.nullDevice
