@@ -54,6 +54,10 @@ Phase 2b (a `planQuestion` tag on `select` / `editor` requests, the since-delete
 
 `workspaceRoots` maps a project key (`lib/project-identity.ts`) to extra directories that join `getAllowedFileRoots()`. `/files` shows one `FileExplorer` per root through `components/WorkspaceExplorer.tsx` without changing `FileExplorer`; the sidebar file panel stays single-root; the `@` index lists every root. Nothing is added automatically: roots are added explicitly in Settings › General › Workspace folders and are auditable and removable there.
 
+## Project defaults
+
+`projectDefaults` in the harness settings file maps a folder's key to the model (and optional reasoning level) new sessions there start with — `lib/harness/project-defaults.ts`, `docs/agents/models.md` "Project defaults" for the semantics. The key is `projectIdentityKey(realPathOrResolved(root))`, the folder itself (never its repository root: a subfolder or a worktree keeps the global default). `resolveProjectDefault(cwd, { offered, settings })` is the one resolver, called from `startRpcSession` (its own `scope.visible` plus `findDeferredModel`), `GET /api/models` and the Telegram model list (the deferred-aware scope); it never reads the folder's `.pi/settings.json` through the SDK, because that file's existence flips the folder to untrusted and the SDK skips it — the first attempt's failure, pinned by `lib/harness/project-defaults.test.mjs`. The copy in `.pi/settings.json` is written for the pi CLI only (`syncProjectSettingsFile`: three keys, other keys kept, an unparsable file left alone, a held lock a failed copy, an emptied file and folder removed after the lock's release, replaced hand-written values named), and kept out of `git status` at a repository's top folder through `info/exclude` (`excludeProjectSettingsFromGit`; a subfolder gets `note: "subfolder"`). The folder's trust status is never written: the copy makes pi-web show the "resources not loaded" banner until the user trusts it, which is accepted.
+
 ## Files
 
 W1 (2026-12-01):
@@ -108,3 +112,11 @@ Phase 2c (the `plan-question` named inline extension, `docs/plans/pi-web-phase2c
 - `lib/harness/execution-mode-state.ts` — `executionModeToolNames("ask")` includes `ask_user` (Phase 2d); `lib/harness/execution-mode-service.ts` — `nextToolPin` releases the pre-2d ask pin too.
 - `lib/harness/plan-question-extension.test.mjs` (①–㉔), `public/web-cards/plan-question/card.test.mjs`.
 - Registration points, each `// fork: plan-question`: `lib/rpc-manager.ts` (the factory list and the override chain), `lib/web-plugins.ts` (`webCardRoot`) — [../fork-upstream-touchpoints.md](../fork-upstream-touchpoints.md), the Phase 2c table; Phase 2d added none.
+
+Project defaults (2026-12-18, `docs/plans/pi-web-project-default-model.plan.zh-CN.md`):
+
+- `lib/harness/project-defaults.ts` — the store (`setProjectDefault` / `clearProjectDefault` / `getProjectDefault` / `listProjectDefaults`, keyed by `projectDefaultKey`), the CLI copy (`syncProjectSettingsFile`, `excludeProjectSettingsFromGit`), the resolver (`resolveProjectDefault`, `projectStartupThinkingLevel`).
+- `app/api/harness/project-defaults/route.ts` — GET every entry; PUT `{ cwd, model?, thinkingLevel? }` (400 / 403 / 404 for a model the folder's selector does not offer / 503 when the harness file is locked); DELETE `{ cwd }`, also for a folder that is gone.
+- `components/ProjectDefaultsSettings.tsx` — Settings › General › Project default models: each entry's model and level, its copy's state, add / remove; every write bumps `modelsRefreshKey` through `onProjectDefaultsChanged`.
+- `hooks/useSessionModels.ts` — reads `projectDefault` / `savedDefaultModel`; `handleSetProjectDefaultModel` / `handleClearProjectDefaultModel` (never the current chat's model); the unavailable notice, de-duplicated per folder and model.
+- Registration points, each `// fork: project-defaults`: `lib/rpc-manager.ts`, `app/api/models/route.ts`, `lib/telegram/model-listing.ts`, `hooks/useAgentSession.ts`, `components/ChatWindow.tsx`, `components/ChatInput.tsx`, `components/ModelSelector.tsx`, `components/SettingsPanel.tsx`, `components/AppShell.tsx` — [../fork-upstream-touchpoints.md](../fork-upstream-touchpoints.md).

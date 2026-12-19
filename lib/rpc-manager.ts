@@ -63,6 +63,7 @@ import {
 import type { DebugMcpHost, DebugSessionLifecycle, DebugWrapperSnapshot } from "./debug-types";
 import { createReadOnlyMcpPolicyExtension, createSubagentMcpPolicyExtension } from "./mcp-read-only-policy";
 import { createExecutionModeGateExtension } from "./harness/execution-mode-extension"; // fork: execution-mode
+import { projectStartupThinkingLevel, resolveProjectDefault } from "./harness/project-defaults"; // fork: project-defaults
 import { createSubagentSkillsBinding } from "./subagent-skills";
 import { subagentPromptLoaderOptions } from "./subagent-prompt";
 import { collectStartupIssues, limitStartupNotices } from "./startup-issues";
@@ -980,11 +981,17 @@ export async function startRpcSession(
     )
       ? initialModel
       : undefined;
-    const defaultProvider = services.settingsManager.getDefaultProvider();
-    const defaultModelId = services.settingsManager.getDefaultModel();
-    const defaultModel = defaultProvider && defaultModelId
-      ? { provider: defaultProvider, modelId: defaultModelId }
-      : undefined;
+    // fork: project-defaults — the default a new session starts on is the project's own when the
+    // folder offers it (a provider that registers at session_start included, switched to below);
+    // else pi's. A session with messages restores its model and never reads these.
+    const projectDefault = resolveProjectDefault(sessionCwd, {
+      offered: (model) => scope.visible.some((scoped) => scoped.provider === model.provider && scoped.id === model.modelId)
+        || findDeferredModel(services.modelRuntime, model.provider, model.modelId) !== undefined,
+      settings: services.settingsManager,
+    });
+    const defaultProvider = projectDefault.model?.provider;
+    const defaultModelId = projectDefault.model?.modelId;
+    const defaultModel = projectDefault.model;
     const branch = sessionManager.getBranch();
     // System messages carry the prompt and tool loadout, not a conversation.
     const hasExistingMessages = branch.some((entry) => entry.type === "message" && entry.message.role !== "system");
@@ -1035,6 +1042,7 @@ export async function startRpcSession(
         : thinkingLevel
           ?? deferredStartup?.thinkingLevelPin
           ?? services.settingsManager.getModelThinkingLevel(deferredModel.provider, deferredModel.id)
+          ?? projectStartupThinkingLevel({ provider: deferredModel.provider, modelId: deferredModel.id }, projectDefault, services.settingsManager) // fork: project-defaults
           ?? services.settingsManager.getDefaultThinkingLevel()
           ?? SDK_DEFAULT_THINKING_LEVEL;
     // The extension's model a Chat-only session wanted (saved, chosen or default); a prompt names
@@ -1044,11 +1052,14 @@ export async function startRpcSession(
         ? findDeferredModel(services.modelRuntime, defaultProvider, defaultModelId)
         : undefined)
       : undefined;
+    // fork: project-defaults — on the project's model with no level asked for, the project's level
+    const startupThinkingLevel = initial?.thinkingLevel
+      ?? projectStartupThinkingLevel(startupModel && { provider: startupModel.provider, modelId: startupModel.id }, projectDefault, services.settingsManager);
     const { session: inner, modelFallbackMessage } = await createAgentSessionFromServices({
       services,
       sessionManager,
       ...(startupModel ? { model: startupModel } : {}),
-      ...(initial?.thinkingLevel ? { thinkingLevel: initial.thinkingLevel } : {}),
+      ...(startupThinkingLevel ? { thinkingLevel: startupThinkingLevel } : {}),
       ...(scope.scopedModels.length > 0 ? { scopedModels: [...scope.scopedModels] } : {}),
       ...(subagentResources
         ? subagentToolOptions(subagentResources)

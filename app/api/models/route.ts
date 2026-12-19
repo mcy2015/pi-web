@@ -12,6 +12,7 @@ import {
 import { orderSelectorModels, resolveVisibleModels, selectInitialModelScope } from "@/lib/model-scope";
 import { getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
 import { createSettingsManagerForCwd, getModelRuntimeForCwd } from "@/lib/model-runtime";
+import { projectStartupThinkingLevel, resolveProjectDefault } from "@/lib/harness/project-defaults"; // fork: project-defaults
 import { providerDisplayNames, withDeferredProviderModels } from "@/lib/deferred-provider-models";
 import { inferRemovedWorktree } from "@/lib/worktree";
 import { cwdMissingBody } from "@/lib/missing-cwd";
@@ -55,28 +56,40 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
     if (m.thinkingLevelMap) thinkingLevelMaps[key] = m.thinkingLevelMap;
   }
 
-  const defaultProvider = settings.getDefaultProvider();
-  const defaultModelId = settings.getDefaultModel();
+  // fork: project-defaults — what a new session starts on here is the project's own default when the
+  // folder offers it (deferred providers counted, as this list shows them), else pi's; the stars mark
+  // the global saves, which a project default does not move.
+  const projectDefault = resolveProjectDefault(cwd, {
+    offered: (model) => scope.visible.some((scoped) => scoped.provider === model.provider && scoped.id === model.modelId),
+    settings,
+  });
   const initial = selectInitialModelScope(scope, {
-    ...(defaultProvider && defaultModelId
-      ? { defaultModel: { provider: defaultProvider, modelId: defaultModelId } }
-      : {}),
+    ...(projectDefault.model ? { defaultModel: projectDefault.model } : {}),
   });
   if (initial.model) {
     defaultModel = { provider: initial.model.provider, modelId: initial.model.id };
   }
   const defaultThinkingLevel = initial.thinkingLevel
-    ?? (initial.model
-      ? settings.getModelThinkingLevel(initial.model.provider, initial.model.id)
-      : undefined)
+    ?? (initial.model ? settings.getModelThinkingLevel(initial.model.provider, initial.model.id) : undefined)
+    ?? projectStartupThinkingLevel(initial.model && { provider: initial.model.provider, modelId: initial.model.id }, projectDefault, settings)
     ?? settings.getDefaultThinkingLevel()
     ?? null;
+  const savedDefaultProvider = settings.getDefaultProvider();
+  const savedDefaultModelId = settings.getDefaultModel();
 
   return withModelRuntimeError(
     {
       models: Object.fromEntries(nameMap),
       modelList,
       defaultModel,
+      savedDefaultModel: savedDefaultProvider && savedDefaultModelId
+        ? { provider: savedDefaultProvider, modelId: savedDefaultModelId }
+        : null,
+      projectDefault: projectDefault.unavailableProjectModel
+        ? { model: projectDefault.unavailableProjectModel, thinkingLevel: null, unavailable: true }
+        : projectDefault.model && projectDefault.source === "project"
+          ? { model: projectDefault.model, thinkingLevel: projectDefault.thinkingLevel ?? null, unavailable: false }
+          : null,
       defaultThinkingLevel,
       savedDefaultThinkingLevel: settings.getDefaultThinkingLevel() ?? null,
       thinkingLevels,
@@ -93,6 +106,8 @@ const EMPTY_MODELS: ModelsData = {
   models: {},
   modelList: [],
   defaultModel: null,
+  savedDefaultModel: null,
+  projectDefault: null,
   defaultThinkingLevel: null,
   savedDefaultThinkingLevel: null,
   thinkingLevels: {},

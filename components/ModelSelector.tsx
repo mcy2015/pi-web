@@ -38,6 +38,12 @@ interface ModelSelectorProps {
   defaultValue?: { provider: string; modelId: string } | null;
   /** Shows a star on every row that saves it as the default. */
   onSetDefault?: (provider: string, modelId: string) => void;
+  /** fork: project-defaults — this folder's own default; `undefined` when the server reports none such, `null` when it has none. */
+  projectDefault?: { model: { provider: string; modelId: string }; thinkingLevel: string | null; unavailable: boolean } | null;
+  /** Saves a model as this project's default. */
+  onSetProjectDefault?: (model: { provider: string; modelId: string }) => void;
+  /** Clears this project's default. */
+  onClearProjectDefault?: () => void;
   /** Every available model, once loaded; listed under "all". */
   allOptions?: ModelSelectorOption[] | null;
   /** Set only while `enabledModels` narrows `options`: shows pi's `/model` "scoped | all" row and loads `allOptions`. */
@@ -97,6 +103,43 @@ export function chooseModelOption(
   else onReselect?.(option.provider, option.modelId);
 }
 
+/** The project-default row's offer for the shown model: to save it as this project's default, or to clear the project's own default when the shown model already is it. */
+export type ProjectDefaultRowAction = { kind: "set"; option: ModelSelectorOption } | { kind: "clear" };
+
+type ProjectDefaultSelector = Pick<ModelSelectorProps, "value" | "options" | "projectDefault" | "onSetProjectDefault" | "onClearProjectDefault"> & {
+  showAll: boolean;
+};
+
+/**
+ * The row above "Default" offers the shown model as this project's default, or clears the
+ * project's own default when the shown model already is it. PUT /api/harness/project-defaults
+ * refuses a model outside the folder's scope, so under "all", or for a model the scope does
+ * not list, there is no row; nor without a shown model, a server that reports project defaults
+ * (`projectDefault !== undefined`), or the callback the offer needs.
+ */
+export function projectDefaultRowAction(selector: ProjectDefaultSelector): ProjectDefaultRowAction | null {
+  const { value, options, projectDefault, onSetProjectDefault, onClearProjectDefault, showAll } = selector;
+  if (!value || showAll || projectDefault === undefined) return null;
+  const option = options.find((o) => o.provider === value.provider && o.modelId === value.modelId);
+  if (!option) return null;
+  const own = Boolean(projectDefault && !projectDefault.unavailable
+    && projectDefault.model.provider === value.provider && projectDefault.model.modelId === value.modelId);
+  if (own) return onClearProjectDefault ? { kind: "clear" } : null;
+  return onSetProjectDefault ? { kind: "set", option } : null;
+}
+
+/** A picked project-default row closes the menu, as a star does. */
+export function chooseProjectDefault(
+  selector: ProjectDefaultSelector & { setOpen: (open: boolean) => void; setFilter: (filter: string) => void },
+): void {
+  const action = projectDefaultRowAction(selector);
+  if (!action) return;
+  selector.setOpen(false);
+  selector.setFilter("");
+  if (action.kind === "clear") selector.onClearProjectDefault?.();
+  else selector.onSetProjectDefault?.({ provider: action.option.provider, modelId: action.option.modelId });
+}
+
 export function ModelSelector({
   options,
   value,
@@ -113,6 +156,9 @@ export function ModelSelector({
   placement = "up",
   defaultValue,
   onSetDefault,
+  projectDefault,
+  onSetProjectDefault,
+  onClearProjectDefault,
   allOptions,
   onShowAll,
 }: ModelSelectorProps) {
@@ -236,6 +282,10 @@ export function ModelSelector({
     setFilter("");
     onSetDefault?.(option.provider, option.modelId);
   };
+
+  const projectDefaultSelector = { value, options, projectDefault, onSetProjectDefault, onClearProjectDefault, showAll };
+  const projectDefaultAction = projectDefaultRowAction(projectDefaultSelector);
+  const chooseProjectDefaultRow = () => chooseProjectDefault({ ...projectDefaultSelector, setOpen, setFilter });
 
   return (
     <div
@@ -410,6 +460,14 @@ export function ModelSelector({
               </div>
             )}
             <div style={{ minHeight: 0, overflowY: "auto" }}>
+              {/* fork: project-defaults — the shown model as this project's default, above "Default" */}
+              {projectDefaultAction && (
+                <SelectorRow active={false} gutter={Boolean(onSetDefault)} onSelect={chooseProjectDefaultRow}>
+                  <OptionLabel label={projectDefaultAction.kind === "clear"
+                    ? t("harness.projectDefaults.clearRow")
+                    : t("harness.projectDefaults.setRow", { model: projectDefaultAction.option.name })} />
+                </SelectorRow>
+              )}
               {onClear && !filter.trim() && (
                 <SelectorRow active={!value} gutter={Boolean(onSetDefault)} onSelect={() => {
                   setOpen(false);

@@ -3418,6 +3418,7 @@ export function AppShell() {
         projectTrust={projectTrust}
         onOpenTrustDialog={openProjectTrustDialog}
         onProjectTrustChanged={handleProjectTrustChanged}
+        onProjectDefaultsChanged={() => setModelsRefreshKey((key) => key + 1)} // fork: project-defaults
       />
     )}
     {/* After Settings, so it opens above it (z-index 1100 over 1000) when Settings › MCP asks for it. */}

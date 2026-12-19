@@ -12,6 +12,7 @@ import { loadModelsWithCache, withModelRuntimeError, type ModelsData } from "@/l
 import { orderSelectorModels, resolveVisibleModels, selectInitialModelScope } from "@/lib/model-scope";
 import { projectTrustReloadOptions } from "@/lib/project-trust";
 import { providerDisplayNames, rememberProviderModels, withDeferredProviderModels } from "@/lib/deferred-provider-models";
+import { projectStartupThinkingLevel, resolveProjectDefault } from "@/lib/harness/project-defaults";
 
 export interface ChatModelList {
   models: { id: string; name: string; provider: string }[];
@@ -62,12 +63,14 @@ async function loadChatModels(cwd: string): Promise<ModelsData> {
     if (m.thinkingLevelMap) thinkingLevelMaps[key] = m.thinkingLevelMap;
   }
 
-  const defaultProvider = settings.getDefaultProvider();
-  const defaultModelId = settings.getDefaultModel();
+  // As /api/models: the default a new session starts on is the project's own when the chat's
+  // folder offers it, else pi's, so the menu's default marker matches what a dispatch starts.
+  const projectDefault = resolveProjectDefault(cwd, {
+    offered: (model) => scope.visible.some((scoped) => scoped.provider === model.provider && scoped.id === model.modelId),
+    settings,
+  });
   const initial = selectInitialModelScope(scope, {
-    ...(defaultProvider && defaultModelId
-      ? { defaultModel: { provider: defaultProvider, modelId: defaultModelId } }
-      : {}),
+    ...(projectDefault.model ? { defaultModel: projectDefault.model } : {}),
   });
   if (initial.model) {
     defaultModel = { provider: initial.model.provider, modelId: initial.model.id };
@@ -76,14 +79,25 @@ async function loadChatModels(cwd: string): Promise<ModelsData> {
     ?? (initial.model
       ? settings.getModelThinkingLevel(initial.model.provider, initial.model.id)
       : undefined)
+    ?? projectStartupThinkingLevel(initial.model && { provider: initial.model.provider, modelId: initial.model.id }, projectDefault, settings)
     ?? settings.getDefaultThinkingLevel()
     ?? null;
+  const savedDefaultProvider = settings.getDefaultProvider();
+  const savedDefaultModelId = settings.getDefaultModel();
 
   return withModelRuntimeError(
     {
       models: Object.fromEntries(nameMap),
       modelList,
       defaultModel,
+      savedDefaultModel: savedDefaultProvider && savedDefaultModelId
+        ? { provider: savedDefaultProvider, modelId: savedDefaultModelId }
+        : null,
+      projectDefault: projectDefault.unavailableProjectModel
+        ? { model: projectDefault.unavailableProjectModel, thinkingLevel: null, unavailable: true }
+        : projectDefault.model && projectDefault.source === "project"
+          ? { model: projectDefault.model, thinkingLevel: projectDefault.thinkingLevel ?? null, unavailable: false }
+          : null,
       defaultThinkingLevel,
       savedDefaultThinkingLevel: settings.getDefaultThinkingLevel() ?? null,
       thinkingLevels,

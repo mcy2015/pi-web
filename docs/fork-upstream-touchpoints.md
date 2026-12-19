@@ -235,6 +235,24 @@ These predate the harness layer and the touchpoint discipline; each is listed wi
 | `lib/web-push.ts` | fork homepage in push payload | +2/-1 | 低 |
 | `lib/web-auth-proxy.test.mjs` | `/files` route expectation | +9/0 | 低 |
 
+### Project defaults (2026-12-18)
+
+Each marked `// fork: project-defaults`; plan: `docs/plans/pi-web-project-default-model.plan.zh-CN.md`.
+
+| File | Anchor | What | Lines | Status |
+|---|---|---|---|---|
+| `lib/rpc-manager.ts` | `:66` import; `:983-991` `projectDefault` replaces `defaultProvider/defaultModelId/defaultModel`; `:1045` the deferred level chain; `:1055-1057` `startupThinkingLevel` | `resolveProjectDefault` with the session runtime's `scope.visible` + `findDeferredModel`; `projectStartupThinkingLevel` after `getModelThinkingLevel`, before `getDefaultThinkingLevel` | 17 | done (2026-12-18) |
+| `app/api/models/route.ts` | `:15` import; `:59-78` the resolver, `savedDefaultModel`, `projectDefault`, the level chain | `defaultModel` is the project's when the folder has one; the star keeps `savedDefaultModel` | 24 | done (2026-12-18) |
+| `lib/telegram/model-listing.ts` | the same resolver where the route builds its `defaultModel` | the `/model` menu's default marker matches what a dispatch starts | 20 | done (2026-12-18) |
+| `lib/models-cache.ts` | `ModelsData` | `savedDefaultModel`, `projectDefault` | 8 | done (2026-12-18) |
+| `hooks/useSessionModels.ts` | `ModelsResponse`; the new state; `handleSetProjectDefaultModel` / `handleClearProjectDefaultModel`; the star's shadowed notice | PUT/DELETE `/api/harness/project-defaults`, never the current chat's model; the unavailable notice de-duplicated | 90 | done (2026-12-18) |
+| `hooks/useAgentSession.ts` | `:477` destructure; `:2768` return | passes the four through; `t` for the hook | 4 | done (2026-12-18) |
+| `components/ChatWindow.tsx` | `:400` destructure; the `ChatInput` props | passes the four through | 4 | done (2026-12-18) |
+| `components/ChatInput.tsx` | `:134` props; `:581` destructure; the `<ModelSelector>` props | `defaultValue` = `savedDefaultModel` (the star), the project row's callbacks | 8 | done (2026-12-18) |
+| `components/ModelSelector.tsx` | `:41` props; `:463` the row above "Default" in the scrolling list | set / clear this project's default for the shown model; hidden under `showAll` or for an unlisted model | 45 | done (2026-12-18) |
+| `components/SettingsPanel.tsx` | `:47` import; `Props.onProjectDefaultsChanged`; `:586` `<ProjectDefaultsSettings/>` after `WorkspaceRootsSettings` | the Settings › General block | 6 | done (2026-12-18) |
+| `components/AppShell.tsx` | `:3421` on `<SettingsPanel>` | `onProjectDefaultsChanged` bumps `modelsRefreshKey` | 1 | done (2026-12-18) |
+
 ### 配置
 
 | File | What the fork changed (one line) | Approx. size (+/-) | Merge risk |

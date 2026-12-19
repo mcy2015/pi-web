@@ -44,6 +44,7 @@ import { ConfigButton, ConfigDetailNavigationContext, ConfigSwitch, type ConfigD
 import { FontSettings } from "./FontSettings";
 import { HttpProxyForm } from "./HttpProxyForm";
 import { WorkspaceRootsSettings } from "./WorkspaceRootsSettings"; // fork: workspace-roots
+import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings"; // fork: project-defaults
 import { SettingsSectionIcon } from "./SettingsSectionIcon";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
@@ -64,6 +65,8 @@ interface Props {
   onOpenTrustDialog?: () => void;
   /** Settings › MCP added a project server, which changed `cwd`'s trust (and may have trusted a fresh folder). */
   onProjectTrustChanged?: (cwd: string, status: ProjectTrustStatus) => void;
+  /** Settings › General › Project default models wrote a default; open composers reload their models. */
+  onProjectDefaultsChanged?: () => void;
 }
 
 type QueueMode = "one-at-a-time" | "all";
@@ -77,7 +80,7 @@ const QUEUE_MODES = [
   ["all", "settings.queueModeAll"],
 ] as const;
 
-function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, onQuoteSelectionChange, cwd }: Pick<Props, "sessionId" | "onSessionReloaded" | "quoteSelectionEnabled" | "onQuoteSelectionChange" | "cwd">) { // fork: workspace-roots
+function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, onQuoteSelectionChange, cwd, onProjectDefaultsChanged }: Pick<Props, "sessionId" | "onSessionReloaded" | "quoteSelectionEnabled" | "onQuoteSelectionChange" | "cwd" | "onProjectDefaultsChanged">) { // fork: workspace-roots, project-defaults
   const { locale, setLocale, supportedLocales, t } = useI18n();
   const { preference, setThemePreference } = useTheme();
   const { width: chatContentWidth, setWidth: setChatContentWidth, fontSize, setFontSize } = useChatAppearance();
@@ -580,6 +583,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
         </section>
       )}
       <WorkspaceRootsSettings cwd={cwd} /> {/* fork: workspace-roots */}
+      <ProjectDefaultsSettings onChanged={onProjectDefaultsChanged} /> {/* fork: project-defaults */}
 
       {shellSettings?.isWindows && (
         <section className="settings-general-section">
@@ -761,6 +765,7 @@ export function SettingsPanel({
   projectTrust,
   onOpenTrustDialog,
   onProjectTrustChanged,
+  onProjectDefaultsChanged,
 }: Props) {
   const { t } = useI18n();
   const [section, setSection] = useState<SettingsSection>(initialSection);
@@ -964,7 +969,7 @@ export function SettingsPanel({
             </nav>
           )}
           <ConfigDetailNavigationContext.Provider value={detailNavigation}>
-          {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} cwd={cwd} />)}{/* fork: workspace-roots */}
+          {sectionHost("general", <GeneralSettings sessionId={sessionId} onSessionReloaded={onSessionReloaded} quoteSelectionEnabled={quoteSelectionEnabled} onQuoteSelectionChange={onQuoteSelectionChange} cwd={cwd} onProjectDefaultsChanged={onProjectDefaultsChanged} />)}{/* fork: workspace-roots, project-defaults */}
           {sectionHost("models", <ModelsConfig embedded cwd={cwd} onClose={onClose} onDirtyChange={reportModelsDirty} />)}
           {/* Visited sections stay mounted, so the ones whose answer depends on trust take the page's
               status and load again in place when trusting from Settings › MCP changes it. */}

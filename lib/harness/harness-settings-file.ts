@@ -19,6 +19,8 @@ import { readRegularFileText } from "../regular-file";
 export interface HarnessSettings {
   version: 1;
   workspaceRoots?: Record<string, string[]>;
+  /** Per project key: the model new sessions start with there (lib/harness/project-defaults.ts). */
+  projectDefaults?: Record<string, unknown>;
   planDir?: string;
   trustedChecks?: string[];
   [key: string]: unknown;

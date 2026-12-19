@@ -131,6 +131,14 @@ interface Props {
   defaultModel?: { provider: string; modelId: string } | null;
   /** Saves a model as the default for new sessions and selects it here. */
   onSetDefaultModel?: (provider: string, modelId: string) => void;
+  /** fork: project-defaults — the global default as saved, which the star marks (`null` when none; a project default does not move it). */
+  savedDefaultModel?: { provider: string; modelId: string } | null;
+  /** This folder's own default model, when the server reports one. */
+  projectDefault?: { model: { provider: string; modelId: string }; thinkingLevel: string | null; unavailable: boolean } | null;
+  /** Saves a model as this project's default; new sessions here start on it, this chat keeps its model. */
+  onSetProjectDefaultModel?: (provider: string, modelId: string) => void;
+  /** Clears this project's default: new sessions here go back to the global default. */
+  onClearProjectDefaultModel?: () => void;
   onCompact?: () => void;
   onAbortCompaction?: () => void;
   isCompacting?: boolean;
@@ -570,6 +578,7 @@ function paletteCardStyle(active: boolean): React.CSSProperties {
 export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatInput({
   onSend, onAbort, onSteer, onSideChat, onFollowUp, isStreaming, model, isAutoModelSelection, modelNames, modelList, modelError, missingCwd, onForkMissingCwd, modelScopeWarnings, allModelList, onLoadAllModels, onModelChange, modelSwitching,
   defaultModel, onSetDefaultModel,
+  savedDefaultModel, projectDefault, onSetProjectDefaultModel, onClearProjectDefaultModel, // fork: project-defaults
   onCompact, onAbortCompaction, isCompacting, compactError, onDismissCompactError, compactResult, toolPreset, onToolPresetChange, newSessionEphemeral, onNewSessionEphemeralChange, liveSessionEphemeral, onEndEphemeralSession, executionMode, // fork: execution-mode
   thinkingLevel, isAutoThinkingSelection = false, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   savedDefaultThinkingLevel, onSetDefaultThinkingLevel,
@@ -2908,8 +2917,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 onReselect={onModelChange}
                 busy={modelSwitching}
                 isAutoSelection={isAutoModelSelection}
-                defaultValue={defaultModel}
+                // The star marks the global default as saved; a project default answers `defaultModel` instead.
+                defaultValue={savedDefaultModel === undefined ? defaultModel : savedDefaultModel}
                 onSetDefault={onSetDefaultModel}
+                projectDefault={projectDefault}
+                onSetProjectDefault={onSetProjectDefaultModel && (({ provider, modelId }) => onSetProjectDefaultModel(provider, modelId))}
+                onClearProjectDefault={onClearProjectDefaultModel}
                 allOptions={allModelList?.map((m) => ({ provider: m.provider, providerName: m.providerName, modelId: m.id, name: m.name }))}
                 onShowAll={onLoadAllModels}
               />

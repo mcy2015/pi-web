@@ -471,9 +471,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     modelNames, modelList, modelError, modelsMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList,
     modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, newSessionThinkingLevel,
     newSessionDefaultModel, savedDefaultThinkingLevel, currentModel, displayModel, displayThinkingLevel, modelSwitching,
+    savedDefaultModel, projectDefault,
     newSessionModelOverrideRef, thinkingLevelOverrideRef,
     setPendingModel, syncLiveModel, applySessionRead, applyNewSessionStartState,
-    loadModels, loadAllModels, handleModelChange, handleSetDefaultModel, handleThinkingLevelChange, handleSetDefaultThinkingLevel,
+    loadModels, loadAllModels, handleModelChange, handleSetDefaultModel, handleSetProjectDefaultModel, handleClearProjectDefaultModel, handleThinkingLevelChange, handleSetDefaultThinkingLevel, // fork: project-defaults
   } = useSessionModels({
     isNew,
     session,
@@ -485,6 +486,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     modelsRefreshKey,
     onNewSessionChoicesChange: opts.onNewSessionChoicesChange,
     addNotice,
+    t: opts.t,
     sessionIdRef,
     ensuringNewSessionRef,
     agentRunningRef,
@@ -2763,6 +2765,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isAutoModelSelection: isNew && newSessionModel === null,
     isAutoThinkingSelection: isNew && newSessionThinkingLevel === null,
     defaultModel: newSessionDefaultModel,
+    savedDefaultModel, projectDefault, // fork: project-defaults
     savedDefaultThinkingLevel,
     agentPhase,
     isNew,
@@ -2785,7 +2788,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     cancelEdit: editEntryId ? cancelEdit : undefined,
     addNotice,
     setNoticePaused,
-    handleToolPresetChange, handleExecutionModeSwitched, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadTools, loadSlashCommands, requestArgumentCompletions, loadAllModels, setActiveLeafId, setData, setMessages, loadContext, // fork: execution-mode
+    handleToolPresetChange, handleExecutionModeSwitched, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, handleSetProjectDefaultModel, handleClearProjectDefaultModel, loadTools, loadSlashCommands, requestArgumentCompletions, loadAllModels, setActiveLeafId, setData, setMessages, loadContext, // fork: execution-mode, project-defaults
     dispatch, setAgentRunning, setForkingEntryId,
     bashRunning, pendingBash,
     // Subscriptions

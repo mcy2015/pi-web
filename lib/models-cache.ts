@@ -2,6 +2,14 @@ export interface ModelsData {
   models: Record<string, string>;
   modelList: { id: string; name: string; provider: string; providerName: string; input?: string[] }[];
   defaultModel: { provider: string; modelId: string } | null;
+  /** `defaultModel` as saved in the global settings file, which the model selector's star marks. */
+  savedDefaultModel: { provider: string; modelId: string } | null;
+  /** The project's own saved default for this folder; `unavailable` when nothing offers the model here. */
+  projectDefault: {
+    model: { provider: string; modelId: string };
+    thinkingLevel: string | null;
+    unavailable: boolean;
+  } | null;
   /** Resolved thinking level a new session starts with when the user has not picked one. */
   defaultThinkingLevel: string | null;
   /** `defaultThinkingLevel` as saved in settings, which the reasoning selector's star marks. */

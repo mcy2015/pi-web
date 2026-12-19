@@ -16,6 +16,7 @@ async function setup(t, fetchImpl, { initialChoices = null, sessionId = null } =
   mock.timers.enable({ apis: ["setTimeout"] });
   let attempts = 0;
   globalThis.fetch = async (url, init) => { attempts++; return fetchImpl(url, init); };
+  const notices = [];
   let props = {
     isNew: true,
     session: null,
@@ -24,7 +25,8 @@ async function setup(t, fetchImpl, { initialChoices = null, sessionId = null } =
     initialChoices,
     modelsRefreshKey: 0,
     onNewSessionChoicesChange: undefined,
-    addNotice() {},
+    addNotice(notice) { notices.push(notice); },
+    t: translate,
     sessionIdRef: { current: sessionId },
     ensuringNewSessionRef: { current: null },
     agentRunningRef: { current: false },
@@ -48,7 +50,7 @@ async function setup(t, fetchImpl, { initialChoices = null, sessionId = null } =
   // A new modelsRefreshKey: the load under way is cancelled and another starts.
   const refresh = () => { props = { ...props, modelsRefreshKey: props.modelsRefreshKey + 1 }; hook.rerender(props); };
   await step();
-  return { hook, step, tick, refresh, teardown, attempts: () => attempts, result: () => hook.result };
+  return { hook, step, tick, refresh, teardown, attempts: () => attempts, result: () => hook.result, notices };
 }
 
 /** Waits out each retry delay: no attempt a moment before it ends, the next one once it has. */
@@ -67,6 +69,10 @@ async function retries(state, delays, check) {
 const unanswered = (_url, { signal }) => new Promise((_resolve, reject) => {
   signal.addEventListener("abort", () => reject(signal.reason), { once: true });
 });
+
+// fork: project-defaults — the hook's `t` (useAgentSession passes the real one): the key followed by
+// its params, so a notice asserts both without tying the test to the copy.
+const translate = (key, params) => [key, ...Object.entries(params ?? {}).map(([name, value]) => `${name}=${value}`)].join(" ");
 
 test("model-load failures stay visible through bounded retries and clear on recovery", async (t) => {
   for (const [fetchImpl, expected] of [
@@ -386,4 +392,143 @@ test("a level picked while a started session's model switch is in flight, or bac
   await state.step();
   assert.equal(state.result().displayThinkingLevel, "medium");
   assert.equal(pi.level, "medium");
+});
+
+// fork: project-defaults
+const availableProjectDefault = { model: { provider: "custom", modelId: "project" }, thinkingLevel: "high", unavailable: false };
+
+test("a load reads the saved global default and the project's own default, each null when the server gives none", async (t) => {
+  const savedDefaultModel = { provider: "custom", modelId: "saved" };
+  const state = await setup(t, async () => Response.json({
+    models: { "custom:saved": "Saved", "custom:project": "Project" },
+    modelList: [{ provider: "custom", id: "saved", name: "Saved" }, { provider: "custom", id: "project", name: "Project" }],
+    defaultModel: availableProjectDefault.model,
+    savedDefaultModel,
+    projectDefault: availableProjectDefault,
+  }));
+  assert.deepEqual(state.result().savedDefaultModel, savedDefaultModel);
+  assert.deepEqual(state.result().projectDefault, availableProjectDefault);
+  // What a new session starts on is still the resolved default: the project's.
+  assert.deepEqual(state.result().newSessionDefaultModel, availableProjectDefault.model);
+  assert.deepEqual(state.notices, []);
+  await state.teardown();
+
+  // A server that reports neither (before the fork's fields, or a failed load's safe answer).
+  const neither = await setup(t, async () => Response.json({ models: {}, modelList: [] }));
+  assert.equal(neither.result().savedDefaultModel, null);
+  assert.equal(neither.result().projectDefault, null);
+  await neither.teardown();
+});
+
+test("a project default nothing offers here is reported once per folder and model, not on every reload", async (t) => {
+  const state = await setup(t, async () => Response.json({
+    models: { "custom:test": "Test" },
+    modelList: [{ provider: "custom", id: "test", name: "Test" }],
+    defaultModel: { provider: "custom", modelId: "test" },
+    projectDefault: { model: { provider: "custom", modelId: "gone" }, thinkingLevel: null, unavailable: true },
+  }));
+  const warnings = () => state.notices.filter((notice) => notice.type === "warning");
+  assert.deepEqual(warnings(), [{ type: "warning", message: "harness.projectDefaults.unavailable model=custom/gone" }]);
+  // loadModels runs again for each modelsRefreshKey, and each answer is a new object.
+  state.refresh();
+  await state.step();
+  state.refresh();
+  await state.step();
+  assert.equal(state.attempts(), 3);
+  assert.equal(warnings().length, 1, "said once");
+  await state.teardown();
+
+  // An available project default, or none, is nothing to warn about.
+  for (const projectDefault of [null, { ...availableProjectDefault, model: { provider: "custom", modelId: "test" } }]) {
+    const quiet = await setup(t, async () => Response.json({ models: {}, modelList: [], projectDefault }));
+    assert.deepEqual(quiet.notices, []);
+    await quiet.teardown();
+  }
+});
+
+test("saving or clearing the project default leaves the composer's pick alone, reloads the list, and names a refusal", async (t) => {
+  const writes = [];
+  let modelLoads = 0;
+  let failWith = null;
+  const state = await setup(t, async (url, init) => {
+    if (url.startsWith("/api/models")) {
+      modelLoads++;
+      return Response.json({ models: { "custom:test": "Test" }, modelList: [{ provider: "custom", id: "test", name: "Test" }], projectDefault: availableProjectDefault });
+    }
+    // Anything else would be a command to pi: the current chat keeps its model.
+    assert.equal(url, "/api/harness/project-defaults");
+    writes.push([init.method, JSON.parse(init.body)]);
+    return failWith
+      ? Response.json(failWith.body, { status: failWith.status })
+      : Response.json({ success: true, data: { cleared: false, sync: { ok: true } } });
+  });
+  const successes = () => state.notices.filter((notice) => notice.type === "success");
+  const errors = () => state.notices.filter((notice) => notice.type === "error");
+  // A pick stands: the save is for new sessions here, not this chat.
+  await state.result().handleModelChange("custom", "test");
+  await state.step();
+  const pick = state.result().newSessionModelOverrideRef.current;
+  assert.deepEqual(pick, { provider: "custom", modelId: "test" });
+  const loaded = modelLoads;
+
+  await state.result().handleSetProjectDefaultModel("custom", "test");
+  await state.step();
+  assert.deepEqual(writes, [["PUT", { cwd: "/project", model: { provider: "custom", modelId: "test" } }]]);
+  assert.deepEqual(successes(), [{ type: "success", message: "harness.projectDefaults.savedModel model=custom/test" }]);
+  assert.equal(modelLoads, loaded + 1, "the list reloads: the server already dropped its cache");
+  assert.equal(state.result().newSessionModelOverrideRef.current, pick, "the pick is not touched");
+
+  writes.length = 0;
+  state.notices.length = 0;
+  // `data.cleared === false`: a project with no default already is still the asked-for state.
+  await state.result().handleClearProjectDefaultModel();
+  await state.step();
+  assert.deepEqual(writes, [["DELETE", { cwd: "/project" }]]);
+  assert.deepEqual(successes(), [{ type: "success", message: "harness.projectDefaults.clearedModel" }]);
+  assert.equal(modelLoads, loaded + 2);
+  assert.equal(state.result().newSessionModelOverrideRef.current, pick);
+
+  // A refused write names the server's reason, or else its status, and keeps the list as it is.
+  for (const [refusal, error] of [
+    [{ status: 404, body: { error: "Model not available: custom/test" } }, "Model not available: custom/test"],
+    [{ status: 503, body: null }, "HTTP 503"],
+  ]) {
+    state.notices.length = 0;
+    failWith = refusal;
+    await state.result().handleSetProjectDefaultModel("custom", "test");
+    await state.step();
+    await state.result().handleClearProjectDefaultModel();
+    await state.step();
+    failWith = null;
+    assert.deepEqual(errors(), [
+      { type: "error", message: `harness.projectDefaults.saveFailed error=${error}` },
+      { type: "error", message: `harness.projectDefaults.clearFailed error=${error}` },
+    ]);
+    assert.deepEqual(successes(), []);
+    assert.equal(modelLoads, loaded + 2, "no reload on a failure");
+    assert.equal(state.result().newSessionModelOverrideRef.current, pick);
+  }
+});
+
+test("the star's notice says when a project default keeps the upper hand over the global default it saved", async (t) => {
+  for (const [projectDefault, message] of [
+    [availableProjectDefault, "harness.projectDefaults.globalSavedShadowed model=custom/test project=custom/project"],
+    // An unavailable project default is not in effect: the global default is what new sessions use.
+    [{ ...availableProjectDefault, unavailable: true }, "Default model: custom/test"],
+    [null, "Default model: custom/test"],
+  ]) {
+    const state = await setup(t, async (url) => (url === "/api/models/default"
+      ? Response.json({ success: true })
+      : Response.json({ models: { "custom:test": "Test" }, modelList: [{ provider: "custom", id: "test", name: "Test" }], projectDefault })));
+    await state.result().handleSetDefaultModel("custom", "test");
+    await state.step();
+    assert.deepEqual(
+      state.notices.filter((notice) => notice.type === "success"),
+      [{ type: "success", message }],
+      JSON.stringify(projectDefault),
+    );
+    // The star still selects the model here, as before.
+    assert.deepEqual(state.result().newSessionModelOverrideRef.current, { provider: "custom", modelId: "test" });
+    await state.teardown();
+  }
 });

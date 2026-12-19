@@ -397,6 +397,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     isAutoModelSelection,
     isAutoThinkingSelection,
     defaultModel,
+    savedDefaultModel, projectDefault, // fork: project-defaults
     savedDefaultThinkingLevel,
     agentPhase,
     isNew,
@@ -407,7 +408,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     dismissCompactError,
     handleRecallQueue,
     handleBuiltinSlashCommand,
-    handleToolPresetChange, handleExecutionModeSwitched, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
+    handleToolPresetChange, handleExecutionModeSwitched, handleThinkingLevelChange, handleSetDefaultModel, handleSetDefaultThinkingLevel, handleSetProjectDefaultModel, handleClearProjectDefaultModel, loadSlashCommands, requestArgumentCompletions, loadAllModels,
     loadContext, activeLeafId,
     sessionEphemeral, newSessionEphemeral, handleNewSessionEphemeralChange,
   } = useAgentSession({
@@ -1034,7 +1035,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       onModelChange={handleModelChange}
       modelSwitching={modelSwitching}
       defaultModel={defaultModel}
+      savedDefaultModel={savedDefaultModel}
+      projectDefault={projectDefault}
       onSetDefaultModel={handleSetDefaultModel}
+      onSetProjectDefaultModel={handleSetProjectDefaultModel}
+      onClearProjectDefaultModel={handleClearProjectDefaultModel}
       onCompact={session || isNew ? handleCompact : undefined}
       onAbortCompaction={handleAbortCompaction}
       isCompacting={isCompacting}

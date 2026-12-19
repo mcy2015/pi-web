@@ -3,6 +3,7 @@ import { agentStatusUrl, sendAgentCommand } from "@/lib/agent-client";
 import { missingCwdFromBody } from "@/lib/missing-cwd";
 import { clampThinkingLevel } from "@/lib/thinking-levels";
 import type { NoticeType } from "@/lib/notice-queue";
+import type { Translate } from "@/lib/i18n/types";
 
 // The model and reasoning level of a chat, as its selectors show and change them: the
 // folder's model list (with pi's `enabledModels` scope and the "all" list behind it), a
@@ -37,6 +38,10 @@ export type ModelsResponse = {
   models: Record<string, string>;
   modelList?: ModelEntry[];
   defaultModel?: SelectedModel | null;
+  /** The global default as saved in settings.json, which the selector's star marks; a project default does not move it. */
+  savedDefaultModel?: SelectedModel | null;
+  /** This folder's own default; `unavailable` when nothing offers the model here. Absent from an older server. */
+  projectDefault?: { model: SelectedModel; thinkingLevel: string | null; unavailable: boolean } | null;
   defaultThinkingLevel?: string | null;
   savedDefaultThinkingLevel?: string | null;
   thinkingLevels?: Record<string, string[]>;
@@ -56,6 +61,18 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// fork: project-defaults — an error response's `error` string, or its HTTP status.
+async function readRouteError(res: Response): Promise<string> {
+  let detail = "";
+  try {
+    const body: unknown = await res.json();
+    if (body && typeof body === "object" && "error" in body && typeof body.error === "string") detail = body.error;
+  } catch {
+    // Non-JSON error responses fall back to the HTTP status.
+  }
+  return detail || `HTTP ${res.status}`;
+}
+
 /** What a session's live state says of its model. */
 interface LiveModelState {
   model?: { provider: string; id: string };
@@ -72,6 +89,7 @@ export interface SessionModelsOptions {
   modelsRefreshKey: number | undefined;
   onNewSessionChoicesChange: ((choices: NewSessionChoices) => void) | undefined;
   addNotice: (notice: { id?: string; message: string; type?: NoticeType }) => void;
+  t: Translate;
   // The session's own state, which a switch reads and waits on.
   sessionIdRef: MutableRefObject<string | null>;
   ensuringNewSessionRef: MutableRefObject<Promise<string | null> | null>;
@@ -84,7 +102,7 @@ export interface SessionModelsOptions {
 
 export function useSessionModels(options: SessionModelsOptions) {
   const {
-    isNew, session, newSessionCwd, context, initialChoices, modelsRefreshKey, onNewSessionChoicesChange, addNotice,
+    isNew, session, newSessionCwd, context, initialChoices, modelsRefreshKey, onNewSessionChoicesChange, addNotice, t,
     sessionIdRef, ensuringNewSessionRef, agentRunningRef, bashRunningRef, sessionHookMountedRef, loadSessionRef,
   } = options;
   const loadSession = useCallback(
@@ -109,6 +127,11 @@ export function useSessionModels(options: SessionModelsOptions) {
   const [modelThinkingLevelMaps, setModelThinkingLevelMaps] = useState<Record<string, Record<string, string | null>>>({});
   const [newSessionModel, setNewSessionModel] = useState<SelectedModel | null>(() => initialChoices?.model ?? null);
   const [newSessionDefaultModel, setNewSessionDefaultModel] = useState<SelectedModel | null>(null);
+  const [savedDefaultModel, setSavedDefaultModel] = useState<SelectedModel | null>(null);
+  const [projectDefault, setProjectDefault] = useState<NonNullable<ModelsResponse["projectDefault"]> | null>(null);
+  // Each project default reported unavailable once per folder and model: loadModels runs again for every
+  // modelsRefreshKey and remount, and each answer is a new object.
+  const unavailableProjectDefaultNotifiedRef = useRef<Set<string>>(new Set());
   const [newSessionThinkingLevel, setNewSessionThinkingLevel] = useState<ConcreteThinkingLevel | null>(() => initialChoices?.thinkingLevel ?? null);
   const [newSessionDefaultThinkingLevel, setNewSessionDefaultThinkingLevel] = useState<ConcreteThinkingLevel | null>(null);
   // The same, for a switch back to automatic to send once a pending start has answered.
@@ -329,6 +352,8 @@ export function useSessionModels(options: SessionModelsOptions) {
     setNewSessionDefaultModel(displayDefaultModel
       ? { provider: displayDefaultModel.provider, modelId: displayDefaultModel.id }
       : null);
+    setSavedDefaultModel(d.savedDefaultModel ?? null);
+    setProjectDefault(d.projectDefault ?? null);
     thinkingLevelPinsRef.current = d.thinkingLevelPins ?? {};
     defaultThinkingLevelRef.current = asConcreteThinkingLevel(d.defaultThinkingLevel);
     setSavedDefaultThinkingLevel(asConcreteThinkingLevel(d.savedDefaultThinkingLevel));
@@ -358,6 +383,18 @@ export function useSessionModels(options: SessionModelsOptions) {
       }
     }
   }, [isNew, newSessionCwd, session?.cwd, sessionIdRef, setDefaultThinkingLevel]);
+
+  // A project default nothing offers here (a model scoped out, a provider since removed) falls back to
+  // the global default on the server; say so once per folder and model.
+  useEffect(() => {
+    if (!projectDefault?.unavailable) return;
+    const { provider, modelId } = projectDefault.model;
+    const cwd = newSessionCwd ?? session?.cwd ?? "";
+    const key = `${cwd}:${provider}:${modelId}`;
+    if (unavailableProjectDefaultNotifiedRef.current.has(key)) return;
+    unavailableProjectDefaultNotifiedRef.current.add(key);
+    addNotice({ type: "warning", message: t("harness.projectDefaults.unavailable", { model: `${provider}/${modelId}` }) });
+  }, [addNotice, newSessionCwd, projectDefault, session?.cwd, t]);
 
   // pi's /model "all" scope: names and reasoning levels of models outside
   // `enabledModels` join the maps, so a picked unscoped model shows them too.
@@ -417,6 +454,43 @@ export function useSessionModels(options: SessionModelsOptions) {
     loadModels().catch(() => {});
   }, [loadModels]);
 
+  // fork: project-defaults — this folder's own default model. Unlike the star, a save leaves the
+  // composer's pick alone: new sessions here start on it, the current chat keeps its model.
+  const handleSetProjectDefaultModel = useCallback(async (provider: string, modelId: string) => {
+    const cwd = newSessionCwd ?? session?.cwd;
+    try {
+      const res = await fetch("/api/harness/project-defaults", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cwd, model: { provider, modelId } }),
+      });
+      if (!res.ok) throw new Error(await readRouteError(res));
+    } catch (e) {
+      addNotice({ type: "error", message: t("harness.projectDefaults.saveFailed", { error: e instanceof Error ? e.message : String(e) }) });
+      return;
+    }
+    addNotice({ type: "success", message: t("harness.projectDefaults.savedModel", { model: `${provider}/${modelId}` }) });
+    reloadModelsQuietly();
+  }, [addNotice, newSessionCwd, reloadModelsQuietly, session?.cwd, t]);
+
+  const handleClearProjectDefaultModel = useCallback(async () => {
+    const cwd = newSessionCwd ?? session?.cwd;
+    try {
+      const res = await fetch("/api/harness/project-defaults", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cwd }),
+      });
+      if (!res.ok) throw new Error(await readRouteError(res));
+    } catch (e) {
+      addNotice({ type: "error", message: t("harness.projectDefaults.clearFailed", { error: e instanceof Error ? e.message : String(e) }) });
+      return;
+    }
+    // `data.cleared === false` is a project that had no default already: still the asked-for state.
+    addNotice({ type: "success", message: t("harness.projectDefaults.clearedModel") });
+    reloadModelsQuietly();
+  }, [addNotice, newSessionCwd, reloadModelsQuietly, session?.cwd, t]);
+
   const handleSetDefaultModel = useCallback(async (provider: string, modelId: string) => {
     try {
       await saveDefaultPreferences({ provider, modelId });
@@ -424,13 +498,22 @@ export function useSessionModels(options: SessionModelsOptions) {
       addNotice({ type: "error", message: `Failed to save default model: ${e instanceof Error ? e.message : String(e)}` });
       return;
     }
-    addNotice({ type: "success", message: `Default model: ${provider}/${modelId}` });
+    addNotice({
+      type: "success",
+      // The star saved the global default; a project default keeps the upper hand here, so say so.
+      message: projectDefault && !projectDefault.unavailable
+        ? t("harness.projectDefaults.globalSavedShadowed", {
+          model: `${provider}/${modelId}`,
+          project: `${projectDefault.model.provider}/${projectDefault.model.modelId}`,
+        })
+        : `Default model: ${provider}/${modelId}`,
+    });
     setNewSessionDefaultModel({ provider, modelId });
     if (displayModel?.provider !== provider || displayModel?.modelId !== modelId) {
       await handleModelChange(provider, modelId);
     }
     reloadModelsQuietly();
-  }, [addNotice, displayModel, handleModelChange, reloadModelsQuietly, saveDefaultPreferences]);
+  }, [addNotice, displayModel, handleModelChange, projectDefault, reloadModelsQuietly, saveDefaultPreferences, t]);
 
   const handleThinkingLevelChange = useCallback(async (level: ThinkingLevelOption) => {
     if (level === "auto") {
@@ -505,8 +588,9 @@ export function useSessionModels(options: SessionModelsOptions) {
     modelNames, modelList, modelError, modelsMissingCwd, modelScopeWarnings, isModelScopeActive, allModelList,
     modelThinkingLevels, modelThinkingLevelMaps, newSessionModel, newSessionThinkingLevel,
     newSessionDefaultModel, savedDefaultThinkingLevel, currentModel, displayModel, displayThinkingLevel, modelSwitching,
+    savedDefaultModel, projectDefault,
     newSessionModelOverrideRef, thinkingLevelOverrideRef,
     setPendingModel, syncLiveModel, applySessionRead, applyNewSessionStartState,
-    loadModels, loadAllModels, handleModelChange, handleSetDefaultModel, handleThinkingLevelChange, handleSetDefaultThinkingLevel,
+    loadModels, loadAllModels, handleModelChange, handleSetDefaultModel, handleSetProjectDefaultModel, handleClearProjectDefaultModel, handleThinkingLevelChange, handleSetDefaultThinkingLevel, // fork: project-defaults
   };
 }
