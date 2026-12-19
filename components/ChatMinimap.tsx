@@ -56,7 +56,7 @@ export interface TurnInfo {
   toolCount: number;
 }
 
-/** A tick: one measured turn at its index in the rail. (Not upstream's TickNode of useTurnNavigation:
+/** A tick: one measured turn at its index in the rail. (Not upstream's NodeInfo of useTurnNavigation:
  *  the rail reads the turn's plain text, the shared list below reads markdown.) */
 interface TickNode {
   targetTurn: TurnInfo;
