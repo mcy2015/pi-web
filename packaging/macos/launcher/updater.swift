@@ -28,8 +28,9 @@ struct AvailableUpdate {
 
 final class Updater {
     /// Set PI_WEB_UPDATE_URL to try an update against a local copy of the feed.
+    // fork: the fork's releases; until one ships a Pi-Web-macos-<arch>.zip, no update is ever offered.
     private let feed = URL(string: ProcessInfo.processInfo.environment["PI_WEB_UPDATE_URL"]
-        ?? "https://api.github.com/repos/agegr/pi-web/releases/latest")!
+        ?? "https://api.github.com/repos/mcy2015/pi-web/releases/latest")!
     private var timer: Timer?
     private(set) var available: AvailableUpdate?
     var onAvailable: ((AvailableUpdate) -> Void)?

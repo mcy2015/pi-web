@@ -53,7 +53,10 @@ function matching(dir, test) {
 }
 
 export async function slimNext(mods) {
-  const app = join(mods, "@agegr/pi-web");
+  // fork: the fork's app bundles @mcy2015/pi-web; fall back to the upstream name
+  // so upstream's own slim tests keep passing against their fixture.
+  const app = ["@mcy2015/pi-web", "@agegr/pi-web"].map((name) => join(mods, name)).find(existsSync)
+    ?? join(mods, "@agegr/pi-web");
   const config = await writeNextConfigMjs(app);
   const compiled = join(mods, "next/dist/compiled");
 

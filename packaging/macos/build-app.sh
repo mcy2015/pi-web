@@ -65,9 +65,9 @@ if [[ -n "${PI_WEB_TARBALL:-}" ]]; then
   spec="$(cd "$(dirname "$PI_WEB_TARBALL")" && pwd)/$(basename "$PI_WEB_TARBALL")"
   version="$(tar -xOzf "$spec" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")"
 else
-  spec="@agegr/pi-web@$version"
+  spec="@mcy2015/pi-web@$version" # fork: the fork's own npm package
 fi
-echo "==> @agegr/pi-web@$version"
+echo "==> $spec"
 echo '{"private":true}' > "$payload/app/package.json"
 # The host's npm, told the target platform: it picks the right optional native
 # packages without running the target's node.
@@ -94,7 +94,7 @@ find "$payload" -name "*.map" -type f -delete
 # the files: fewer to unzip, copy and delete). pi's own packages stay whole:
 # pi points the model at its README, docs and examples (getReadmePath,
 # getDocsPath), and pi-web is the app itself. Licenses stay everywhere.
-find "$payload" \( -path "*/node_modules/@earendil-works" -o -path "*/node_modules/@agegr" \) -prune -o \
+find "$payload" \( -path "*/node_modules/@earendil-works" -o -path "*/node_modules/@mcy2015" \) -prune -o \
   -type f \( -name "*.d.ts" -o -name "*.d.mts" -o -name "*.d.cts" \
     -o -iname "README" -o -iname "README.md" -o -iname "README.markdown" -o -iname "README.txt" \
     -o -iname "CHANGELOG" -o -iname "CHANGELOG.md" -o -iname "CHANGELOG.markdown" -o -iname "CHANGELOG.txt" \
@@ -138,7 +138,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleName</key><string>Pi Web</string>
   <key>CFBundleDisplayName</key><string>Pi Web</string>
-  <key>CFBundleIdentifier</key><string>io.github.agegr.pi-web</string>
+  <key>CFBundleIdentifier</key><string>com.mcy2015.pi-web</string> <!-- fork: own id, so the upstream app can coexist and the updater never swaps to it -->
   <key>CFBundleExecutable</key><string>PiWeb</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
