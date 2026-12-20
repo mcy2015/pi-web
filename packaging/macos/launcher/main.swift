@@ -1,6 +1,7 @@
-// Pi Web.app: a menu bar shell around the pi-web launcher (bin/pi-web.js).
+// Pi Web Server.app: a menu bar shell around the pi-web launcher (bin/pi-web.js).
 // It has no Dock icon (LSUIElement): the page, in a browser tab or as an
-// installed PWA, is the one window people use, so it is the one icon.
+// installed PWA, is the one window people use, so it is the one icon. The app
+// is named for what it runs (the server); the page keeps its own name.
 //
 // The bundle carries a payload (Node.js + the installed npm package). It is
 // copied once per payload id into ~/Library/Caches and run from there: the
@@ -12,7 +13,13 @@
 
 import AppKit
 
-let appName = "Pi Web"
+let appName = "Pi Web Server"
+/// What this app was called before the 2026-12 rename: the ~/Library folders
+/// follow the app name, so the old ones are migrated once, not left behind.
+let legacyAppName = "Pi Web"
+/// The page's own name, which an installed web app (PWA) carries: renaming the
+/// launcher never renames the page.
+let webAppName = "Pi Web"
 let defaultPort = "30141"
 
 /// Text in the user's macOS language, from the bundle's <lang>.lproj/Localizable.strings
@@ -49,6 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             portInUse()
             return
         }
+        // Only now that no older copy is running: the runtime cache it boots
+        // from lives under the old name.
+        Self.migrateFromLegacyName()
         buildStatusItem()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -96,6 +106,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     // MARK: Runtime
+
+    /// The app was renamed from "Pi Web": carry the remote access password to
+    /// the new Application Support folder and drop the old runtime cache (the
+    /// new folder rebuilds it from the bundle; it is the large part).
+    private static func migrateFromLegacyName() {
+        let fm = FileManager.default
+        let legacySupport = fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support").appendingPathComponent(legacyAppName)
+        let oldPassword = legacySupport.appendingPathComponent("remote-access-password")
+        if fm.fileExists(atPath: oldPassword.path) {
+            let newDir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent(appName)
+            let target = newDir.appendingPathComponent("remote-access-password")
+            if !fm.fileExists(atPath: target.path) {
+                try? fm.createDirectory(at: newDir, withIntermediateDirectories: true)
+                do { try fm.moveItem(at: oldPassword, to: target) }
+                catch { try? fm.copyItem(at: oldPassword, to: target) }
+            }
+        }
+        // The old folder held nothing else worth keeping once the password is across.
+        if !fm.fileExists(atPath: oldPassword.path) { try? fm.removeItem(at: legacySupport) }
+        if let caches = try? fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
+            try? fm.removeItem(at: caches.appendingPathComponent(legacyAppName))
+        }
+    }
 
     private func prepareRuntime() throws -> URL {
         let fm = FileManager.default
@@ -439,8 +474,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return false
     }
 
+    /// Prefer the page installed as an app (the browser's "install app" /
+    /// "add to dock"): opening it lands in the same window people already
+    /// use, instead of a new browser tab. Falls back to the browser.
     @objc private func openInBrowser() {
-        if server?.isRunning == true { NSWorkspace.shared.open(serverURL) }
+        guard server?.isRunning == true else { return }
+        if let webApp = Self.installedWebApp(matching: serverURL) {
+            NSWorkspace.shared.openApplication(at: webApp, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+                if error != nil, let self { NSWorkspace.shared.open(self.serverURL) }
+            }
+            return
+        }
+        NSWorkspace.shared.open(serverURL)
+    }
+
+    /// A Pi Web installed as an app lives under ~/Applications: Chrome and
+    /// Edge keep it in "<browser> Apps.localized", Safari at the top. Matched
+    /// by the page's name, not this launcher's; when one points exactly at
+    /// this server it wins over a name-only match (a proxy install carries its
+    /// own address, which is still the page the user wants).
+    private static func installedWebApp(matching serverURL: URL) -> URL? {
+        let fm = FileManager.default
+        let base = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
+        var apps: [URL] = []
+        for entry in (try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? [] {
+            if entry.pathExtension == "app" {
+                apps.append(entry)
+            } else if (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+                      let inner = try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                apps += inner.filter { $0.pathExtension == "app" }
+            }
+        }
+        var nameMatch: URL?
+        for app in apps {
+            guard let data = fm.contents(atPath: app.appendingPathComponent("Contents/Info.plist").path),
+                  let info = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
+            else { continue }
+            let name = (info["CrAppModeShortcutName"] as? String)
+                ?? (info["CFBundleDisplayName"] as? String)
+                ?? (info["CFBundleName"] as? String)
+            guard name?.caseInsensitiveCompare(webAppName) == .orderedSame else { continue }
+            if let shortcut = info["CrAppModeShortcutURL"] as? String, let url = URL(string: shortcut),
+               url.host == serverURL.host, url.port == serverURL.port { return app }
+            if nameMatch == nil { nameMatch = app }
+        }
+        return nameMatch
     }
 
     @objc private func showLog() {

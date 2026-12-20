@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Rebuild "Pi Web.app" (packaging/macos) and swap it into /Applications in one
-# step. This is the app-era replacement for the old service upgrade
+# Rebuild "Pi Web Server.app" (packaging/macos) and swap it into /Applications
+# in one step, replacing the older bundle named "Pi Web.app". This is the
+# app-era replacement for the old service upgrade
 # (`npm i -g @mcy2015/pi-web && launchctl kickstart ...`): launchd is retired,
 # the fork's Mac app serves 30141 (2026-12-19, docs/fork-upstream-touchpoints.md).
 #
@@ -101,18 +102,18 @@ fi
 step "[*] Node.js runtime the app will bundle"
 ensure_node
 
-step "[3/4] build Pi Web.app ($arch)"
+step "[3/4] build Pi Web Server.app ($arch)"
 export NODE_DIR="$node_dir" ARCH="$arch"
 [ -n "$tarball" ] && export PI_WEB_TARBALL="$tarball"
 packaging/macos/build-app.sh
 
-built_app="$repo/packaging/macos/out/Pi Web.app"
+built_app="$repo/packaging/macos/out/Pi Web Server.app"
 [ -d "$built_app" ] || die "build produced no app at: $built_app"
 
 if [ "$RESTART" = 0 ]; then
   step "[4/4] --no-restart: leaving the running app alone"
   note "new app at: $built_app"
-  note "install later: pkill -f 'Pi Web.app/Contents/MacOS/PiWeb'; rm -rf '/Applications/Pi Web.app'; cp -R '$built_app' /Applications/; open -a '/Applications/Pi Web.app'"
+  note "install later: pkill -f 'Pi Web.*app/Contents/MacOS/PiWeb'; rm -rf '/Applications/Pi Web.app' '/Applications/Pi Web Server.app'; cp -R '$built_app' /Applications/; open -a '/Applications/Pi Web Server.app'"
   printf '\n\033[32mBuilt (not installed): %s\033[0m\n' "$built_app"
   exit 0
 fi
@@ -123,15 +124,16 @@ helper="/tmp/pi-web-update-restart.$(id -u).sh"
 cat > "$helper" <<EOF
 #!/bin/bash
 pkill -f 'Pi Web.app/Contents/MacOS/PiWeb' 2>/dev/null || true
+pkill -f 'Pi Web Server.app/Contents/MacOS/PiWeb' 2>/dev/null || true
 sleep 2
-rm -rf "/Applications/Pi Web.app"
-cp -R "$built_app" "/Applications/Pi Web.app"
+rm -rf "/Applications/Pi Web.app" "/Applications/Pi Web Server.app"
+cp -R "$built_app" "/Applications/Pi Web Server.app"
 # wait for 30141 to free (the old server to release it) before relaunching.
 for i in 1 2 3 4 5 6 7 8 9 10; do
   curl -s -m 1 -o /dev/null http://127.0.0.1:30141/ || break
   sleep 1
 done
-open -a "/Applications/Pi Web.app"
+open -a "/Applications/Pi Web Server.app"
 launchctl remove com.mcy.piweb-update-restart 2>/dev/null || true
 EOF
 chmod +x "$helper"

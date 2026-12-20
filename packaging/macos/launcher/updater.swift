@@ -1,8 +1,10 @@
-// Updates Pi Web.app from the repository's GitHub Releases.
+// Updates Pi Web Server.app from the repository's GitHub Releases.
 //
 // The app checks the latest published release (a draft is not one, so a
 // release ships to the app only when the maintainer publishes it) and finds
-// its own zip by name: Pi-Web-macos-<arch>.zip. The download is checked
+// its own zip by asset name: Pi-Web-macos-<arch>.zip (the asset keeps that
+// name across the app's rename to "Pi Web Server"; the bundle inside is what
+// moved). The download is checked
 // against the asset's sha256 digest from GitHub, unpacked next to the
 // installed app, and checked again (signature intact, same bundle id, the
 // version it claims) before anything stops.

@@ -94,13 +94,15 @@ Upstream's desktop app packaging (#2135, #2139, #2140: `packaging/`), its home p
 
 ### Fork's Mac desktop app (2026-12-19)
 
-The fork builds and runs its own `Pi Web.app` (upstream #2135's packaging) in place of the launchd + global npm service. The fork's touches in upstream's packaging files, each marked in place:
+The fork builds and runs its own `Pi Web Server.app` (upstream #2135's packaging, renamed from `Pi Web.app` on 2026-12-20 to read apart from the Pi Web PWA; the release asset stays `Pi-Web-macos-<arch>.zip`) in place of the launchd + global npm service. The fork's touches in upstream's packaging files, each marked in place:
 
 | File | Where | What | Status |
 |---|---|---|---|
 | `packaging/macos/build-app.sh` | `:68` the npm spec; `:70` its echo; `:97` the prune's `find` package path; `:141` `CFBundleIdentifier` | bundles `@mcy2015/pi-web`, prunes `@mcy2015` whole, bundle id `com.mcy2015.pi-web` (the upstream app can coexist; the updater never swaps the fork's app for upstream's) | done |
 | `packaging/macos/launcher/main.swift` | `:176` `serverEnv["PORT"]`; `:119-121` the payload's needed paths; `:173` the server entry; `:213` the `.next` folder; `serverEnvironment`'s remote branch | the chosen port is passed to the payload as `PORT` (upstream only let an inherited one through, so a changed `defaultPort` alone left the server on its own default; the fork's default stays 30141); the paths read `@mcy2015/pi-web`; when remote access is on, `PI_WEB_ALLOWED_HOSTS=pi.mcyrouter.top` (this deployment's reverse proxy keeps the Host header) | done |
 | `packaging/macos/launcher/updater.swift` | `:30-33` the feed default | `mcy2015/pi-web/releases/latest`; the fork has published no GitHub Release with a macos zip, so no update is offered until one ships | done |
+| `packaging/macos/build-app.sh`, `launcher/main.swift`, `launcher/updater.swift`, `docs/macos-app*.md`, `scripts/update-mac-app.sh` | `appName` / `CFBundleName` / `CFBundleDisplayName` / the bundle and zip-verify names | 2026-12-20 rename: the app is **Pi Web Server.app** (bundle id unchanged); `migrateFromLegacyName()` moves the old `~/Library/Application Support/Pi Web/remote-access-password` across and drops the old `~/Library/Caches/Pi Web`; the release asset name stays `Pi-Web-macos-<arch>.zip` (site/README links and the updater lookup key on it) | done (2026-12-20) |
+| `packaging/macos/launcher/main.swift` | `openInBrowser` / `installedWebApp` | the π menu's Open prefers an installed **Pi Web** PWA (a `~/Applications` bundle, incl. `* Apps.localized`, named `Pi Web` via `CrAppModeShortcutName`/`CFBundleName`) over a browser tab; the port-in-use alert keeps opening the browser (its label says so) | done (2026-12-20) |
 | `packaging/slim-next.mjs` | `slimNext`'s app dir | tries `@mcy2015/pi-web` first, falls back to `@agegr/pi-web` (upstream's own tests keep passing) | done |
 
 `packaging/windows/build-app.sh` and `packaging/slim-next.test.mjs` are untouched. Re-check these rows after every upstream merge that touches `packaging/`.

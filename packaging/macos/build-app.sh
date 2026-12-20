@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Build "Pi Web.app": bundled Node.js + the pi-web npm package + a small Swift
-# launcher, ad-hoc signed, zipped as out/Pi-Web-macos-<arch>.zip. The zip name
-# carries no version, so releases/latest/download/<name> always works, and the
-# app's updater finds its asset by that name.
+# Build "Pi Web Server.app": bundled Node.js + the pi-web npm package + a small
+# Swift launcher, ad-hoc signed, zipped as out/Pi-Web-macos-<arch>.zip. The zip
+# name carries no version, so releases/latest/download/<name> always works, and
+# the app's updater finds its asset by that name — the asset name stays put
+# even though the bundle inside was renamed to "Pi Web Server" (README and
+# site links key on it).
 #
 #   packaging/macos/build-app.sh
 #
@@ -29,7 +31,7 @@ node_version="${NODE_VERSION:-$(tr -d '[:space:]' < "$here/../node-version")}"
 
 out="$here/out"
 work="$out/work-$arch"
-app="$out/Pi Web.app"
+app="$out/Pi Web Server.app"
 payload="$app/Contents/Resources/payload"
 
 rm -rf "$work" "$app"
@@ -136,8 +138,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>Pi Web</string>
-  <key>CFBundleDisplayName</key><string>Pi Web</string>
+  <key>CFBundleName</key><string>Pi Web Server</string>
+  <key>CFBundleDisplayName</key><string>Pi Web Server</string>
   <key>CFBundleIdentifier</key><string>com.mcy2015.pi-web</string> <!-- fork: own id, so the upstream app can coexist and the updater never swaps to it -->
   <key>CFBundleExecutable</key><string>PiWeb</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -185,7 +187,7 @@ ditto -c -k --keepParent "$app" "$zip"
 # Unpack it as a download or the app's updater would, and check the seal.
 mkdir "$work/unzipped"
 ditto -x -k "$zip" "$work/unzipped"
-codesign --verify --strict "$work/unzipped/Pi Web.app"
+codesign --verify --strict "$work/unzipped/Pi Web Server.app"
 rm -rf "$work"
 echo "    app $(du -sh "$app" | cut -f1), zip $(du -sh "$zip" | cut -f1)"
 echo "    $zip"

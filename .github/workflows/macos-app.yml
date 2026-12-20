@@ -1,6 +1,6 @@
 name: macOS App
 
-# Builds Pi Web.app (packaging/macos) for Apple Silicon and Intel from the
+# Builds Pi Web Server.app (packaging/macos) for Apple Silicon and Intel from the
 # tagged commit's own build, and attaches the zips to the tag's GitHub Release.
 # The release is created as a draft when it does not exist yet, so the app's
 # updater (which reads releases/latest) sees a version only once the
@@ -53,9 +53,9 @@ jobs:
       - name: Pack
         run: echo "TARBALL=$PWD/$(npm pack --silent | tail -1)" >> "$GITHUB_ENV"
 
-      - name: Build Pi Web.app (arm64)
+      - name: Build Pi Web Server.app (arm64)
         run: ARCH=arm64 PI_WEB_TARBALL="$TARBALL" packaging/macos/build-app.sh
-      - name: Build Pi Web.app (x64)
+      - name: Build Pi Web Server.app (x64)
         run: ARCH=x64 PI_WEB_TARBALL="$TARBALL" packaging/macos/build-app.sh
 
       # One artifact per architecture, so a tester downloads only the one
