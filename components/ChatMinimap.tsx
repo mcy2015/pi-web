@@ -718,7 +718,7 @@ export const ChatMinimap = memo(function ChatMinimap({
       syncSize();
     }, 50);
     return () => clearTimeout(timeout);
-  }, [messages.length, turnAnchors, measureNodes, syncSize]);
+  }, [messages.length, turnAnchors, messageLabels, measureNodes, syncSize]);
 
   const scrollToNode = useCallback((node: TickNode, behavior: ScrollBehavior) => {
     const scrollEl = scrollContainer.current;
