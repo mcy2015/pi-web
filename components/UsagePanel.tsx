@@ -38,14 +38,10 @@ function formatLongDuration(ms: number, parts: { day: string; hour: string; minu
   return out.join(" ");
 }
 
-interface Props {
-  /** Escape; `restoreFocus`: focus was inside the panel, so it goes back to the Usage button. */
-  onClose(restoreFocus: boolean): void;
-}
-
 const RANGE_CHOICES: readonly (7 | 30)[] = [7, 30];
 
-export function UsagePanel({ onClose }: Props) {
+// Escape and an outside press close it through the top bar (lib/top-panel-dismiss.ts, since upstream #2203).
+export function UsagePanel() {
   const { t, locale } = useI18n();
   const [range, setRange] = useState<UsageRangeDays>(7);
   const [snapshot, setSnapshot] = useState<UsageSnapshot | null>(null);
@@ -56,7 +52,6 @@ export function UsagePanel({ onClose }: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [heatmapMode, setHeatmapMode] = useState<HeatmapMode>("daily");
-  const sectionRef = useRef<HTMLElement | null>(null);
   const requestId = useRef(0);
 
   const load = useCallback(async (nextRange: UsageRangeDays, force: boolean) => {
@@ -90,21 +85,6 @@ export function UsagePanel({ onClose }: Props) {
       requestId.current += 1;
     };
   }, [range, load]);
-
-  // Escape closes the panel, after whatever nearer handler (a menu, ChatInput)
-  // took it; focus returns to the Usage button when it was inside the panel.
-  useEffect(() => {
-    const section = sectionRef.current;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (document.querySelector('[aria-modal="true"]') !== null) return;
-      event.preventDefault();
-      const active = document.activeElement;
-      onClose(Boolean(active instanceof Element && section?.contains(active)));
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   const durationParts = useMemo(() => ({
     day: t("usage.durationDay"),
@@ -148,7 +128,7 @@ export function UsagePanel({ onClose }: Props) {
   const hasTrendData = snapshot !== null && snapshot.daily.some((day) => day.total > 0);
 
   return (
-    <section ref={sectionRef} className="usage-panel" aria-label={t("usage.title")}>
+    <section className="usage-panel" aria-label={t("usage.title")}>
       <style>{USAGE_PANEL_CSS}</style>
       <header className="usage-panel-header">
         <span className="usage-panel-heading">{t("usage.title")}</span>

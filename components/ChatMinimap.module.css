@@ -59,6 +59,12 @@
   background: var(--text);
 }
 
+/* A turn that carries an entry label: its tick takes the accent, over the pointer's tone
+   (upstream #2207's rule for its node). */
+.tickLabelled {
+  background: var(--accent);
+}
+
 /* The card: white, no border, a shadow that falls more below than above. Its
    left edge is 33px right of the ticks' (10px past the 24px active tick). */
 .card {
@@ -508,4 +514,33 @@ button.body {
 
 .list[data-touch="true"] .heading[data-level="3"] {
   padding-left: 76px;
+}
+
+/* pi's entry labels on the turn, under its prompt: the accent the transcript's mark and the rail's node take. */
+.label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 10px 6px 6px;
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list[data-touch="true"] .label {
+  padding: 0 16px 8px 22px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* The rail's card pads its own box: the label line sits under the prompt with the reply's gap. */
+.card .label {
+  padding: 0 0 4px;
 }

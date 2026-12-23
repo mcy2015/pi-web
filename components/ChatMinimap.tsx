@@ -2,13 +2,14 @@
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
-import rehypeKatex from "rehype-katex";
-import { markdownRemarkPlugins, normalizeDisplayMath } from "@/lib/markdown";
+import { markdownRemarkPlugins, normalizeDisplayMath, rehypeMath } from "@/lib/markdown";
 import { hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
 import { type NodeInfo } from "@/hooks/useTurnNavigation";
+import { useMathPlugins } from "@/hooks/useMathPlugins";
 import styles from "./ChatMinimap.module.css";
+import { EntryLabelIcon } from "./EntryLabel";
 
 interface Props {
   messages: AgentMessage[];
@@ -21,6 +22,8 @@ interface Props {
   turnsBefore: number;
   /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups and reads refs as it renders. */
   turnAnchors: readonly boolean[];
+  /** Each message's entry labels, index for index with `messages`. */
+  messageLabels?: readonly (readonly string[] | undefined)[];
 }
 
 /** The rail's width. The rail floats over the transcript's left edge and takes no space of its
@@ -54,6 +57,8 @@ export interface TurnInfo {
   scrollTop: number | null;
   /** Tool calls issued anywhere in this turn's assistant replies. */
   toolCount: number;
+  /** pi's entry labels on this turn's messages, in order (upstream #2207). */
+  labels: string[];
 }
 
 /** A tick: one measured turn at its index in the rail. (Not upstream's NodeInfo of useTurnNavigation:
@@ -155,8 +160,10 @@ export function measureTurns(options: {
   elements: readonly (HTMLDivElement | null)[];
   containerTop: number;
   scrollTop: number;
+  /** Each message's entry labels, index for index with `messages` (upstream #2207). */
+  messageLabels?: readonly (readonly string[] | undefined)[];
 }): TurnInfo[] {
-  const { messages, turnAnchors, turnsBefore, elements, containerTop, scrollTop } = options;
+  const { messages, turnAnchors, turnsBefore, elements, containerTop, scrollTop, messageLabels } = options;
   const topInList = (element: HTMLDivElement) => element.getBoundingClientRect().top - containerTop + scrollTop;
   const turns: TurnInfo[] = [];
   let refIndex = 0;
@@ -164,7 +171,12 @@ export function measureTurns(options: {
   for (const [messageIdx, message] of messages.entries()) {
     // The streaming reply, past `messages`, is never an anchor.
     const isAnchor = turnAnchors[messageIdx] === true;
-    if (!isAnchor && message.role !== "assistant") continue;
+    const labels = messageLabels?.[messageIdx];
+    if (!isAnchor && message.role !== "assistant") {
+      // Neither a turn nor a reply (a tool result, a shell command): its labels count in its turn.
+      if (labels) currentTurn?.labels.push(...labels);
+      continue;
+    }
     // A hidden anchor renders nothing and has no ref.
     let element: HTMLDivElement | null = null;
     if (hasTurnRef(message, isAnchor)) {
@@ -178,6 +190,7 @@ export function measureTurns(options: {
         assistantPreviews: [],
         scrollTop: element ? topInList(element) : null,
         toolCount: 0,
+        labels: labels ? [...labels] : [],
       };
       turns.push(currentTurn);
       continue;
@@ -185,9 +198,10 @@ export function measureTurns(options: {
 
     if (!currentTurn) {
       if (turnsBefore === 0) continue;
-      currentTurn = { userMessage: null, assistantPreviews: [], scrollTop: element ? topInList(element) : null, toolCount: 0 };
+      currentTurn = { userMessage: null, assistantPreviews: [], scrollTop: element ? topInList(element) : null, toolCount: 0, labels: [] };
       turns.push(currentTurn);
     }
+    if (labels) currentTurn.labels.push(...labels);
     if (currentTurn.scrollTop === null && element && opensAtItsReply(currentTurn)) {
       currentTurn.scrollTop = topInList(element);
     }
@@ -265,24 +279,46 @@ function PreviewHeading({
 interface PreviewAstNode {
   type?: string;
   depth?: number;
+  value?: string;
+  children?: PreviewAstNode[];
   data?: {
     hProperties?: Record<string, unknown>;
   };
 }
 
+/**
+ * Each Markdown heading's place among the h1-h3 the transcript renders, which is
+ * what a jump counts (`useTurnNavigation()`). Headings the outline leaves out
+ * count too: one in a quote or a list, and a raw `<h2>`.
+ */
+function renderedHeadingIndexes(nodes: readonly PreviewAstNode[]): Map<PreviewAstNode, number> {
+  const indexes = new Map<PreviewAstNode, number>();
+  let next = 0;
+  const visit = (node: PreviewAstNode) => {
+    // A footnote's text renders at the reply's end.
+    if (node.type === "footnoteDefinition") return;
+    if (node.type === "heading" && typeof node.depth === "number" && node.depth <= 3) indexes.set(node, next++);
+    else if (node.type === "html") next += node.value?.replace(/<!--[\s\S]*?-->/g, "").match(/<h[1-3](?=[\s/>])/gi)?.length ?? 0;
+    node.children?.forEach(visit);
+  };
+  nodes.forEach(visit);
+  return indexes;
+}
+
 function remarkPreviewOutline() {
   return (tree: { children?: PreviewAstNode[] }) => {
     if (!Array.isArray(tree.children)) return;
+    const indexes = renderedHeadingIndexes(tree.children);
     const headings = tree.children.filter((node) => (
       node.type === "heading" && typeof node.depth === "number" && node.depth <= 3
     ));
     if (headings.length > 0) {
-      headings.forEach((node, headingIndex) => {
+      headings.forEach((node) => {
         node.data = {
           ...node.data,
           hProperties: {
             ...node.data?.hProperties,
-            "data-preview-heading-index": headingIndex,
+            "data-preview-heading-index": indexes.get(node),
           },
         };
       });
@@ -299,7 +335,7 @@ const previewRemarkPlugins = [
   remarkPreviewOutline,
 ];
 const previewRehypePlugins: ReactMarkdownOptions["rehypePlugins"] = [
-  [rehypeKatex, { throwOnError: false, strict: false }],
+  rehypeMath,
 ];
 
 function getPreviewHeadingIndex(node: unknown): number | null {
@@ -320,12 +356,13 @@ export const AssistantOutline = memo(function AssistantOutline({
   onAnswerClick?: () => void;
 }) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+  const rehypePlugins = useMathPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
     <div className={styles.outline}>
       <ReactMarkdown
         remarkPlugins={previewRemarkPlugins}
-        rehypePlugins={previewRehypePlugins}
+        rehypePlugins={rehypePlugins}
         components={{
           h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
           h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
@@ -397,7 +434,7 @@ export const ChatMinimapTurnsList = memo(function ChatMinimapTurnsList({
           {t("chatMinimap.earlierTurns", { count: turnsBefore })}
         </button>
       )}
-      {nodes.length === 0 && emptyLabel ? (
+      {nodes.length === 0 && turnsBefore === 0 && emptyLabel ? (
         <div className={styles.empty}>{emptyLabel}</div>
       ) : nodes.map((node) => {
         const isActive = activeIndex === node.index;
@@ -442,6 +479,12 @@ export const ChatMinimapTurnsList = memo(function ChatMinimapTurnsList({
                     : getUserPreview(node.targetTurn.userMessage)}
                 </span>
               </button>
+              {node.targetTurn.labels.map((label, labelIndex) => (
+                <div key={labelIndex} className={styles.label} data-turn-label="" title={t("chat.entryLabel", { label })}>
+                  <EntryLabelIcon size={10} />
+                  <span dir="auto">{label}</span>
+                </div>
+              ))}
               {node.targetTurn.assistantPreviews.map((assistant, assistantIndex) => (
                 <div
                   key={assistantIndex}
@@ -475,6 +518,14 @@ export const ChatMinimapTurnsList = memo(function ChatMinimapTurnsList({
   );
 });
 
+/**
+ * Whether the minimap has anything to list: a loaded turn, or turns above the
+ * loaded page. A page that starts inside a long turn has only the latter (#2157).
+ */
+export function minimapHasRows(loadedTurns: number, turnsBefore: number): boolean {
+  return loadedTurns > 0 || turnsBefore > 0;
+}
+
 export const ChatMinimap = memo(function ChatMinimap({
   messages,
   getStreamingMessage,
@@ -483,6 +534,7 @@ export const ChatMinimap = memo(function ChatMinimap({
   onRevealHistory,
   turnsBefore,
   turnAnchors,
+  messageLabels,
 }: Props) {
   const { t } = useI18n();
   const [visible, setVisible] = useState(false);
@@ -511,6 +563,8 @@ export const ChatMinimap = memo(function ChatMinimap({
   turnAnchorsRef.current = turnAnchors;
   const turnsBeforeRef = useRef(turnsBefore);
   turnsBeforeRef.current = turnsBefore;
+  const messageLabelsRef = useRef(messageLabels);
+  messageLabelsRef.current = messageLabels;
 
   const layout = layoutTicks(allNodes.length, railHeight);
   layoutRef.current = layout;
@@ -573,6 +627,7 @@ export const ChatMinimap = memo(function ChatMinimap({
         messages: streamingMessage ? [...messagesRef.current, streamingMessage] : messagesRef.current,
         turnAnchors: turnAnchorsRef.current,
         turnsBefore: turnsBeforeRef.current,
+        messageLabels: messageLabelsRef.current,
         elements: messageRefs.current ?? [],
         containerTop,
         scrollTop: scrollEl.scrollTop,
@@ -754,6 +809,13 @@ export const ChatMinimap = memo(function ChatMinimap({
       if (node) scrollToNode(node, behavior);
     };
 
+    // With no loaded turn, the rail's only target is the earlier turns (#2157).
+    if (allNodesRef.current.length === 0) {
+      if (turnsBeforeRef.current > 0) scrollContainer.current?.scrollTo({ top: 0, behavior: "smooth" });
+      draggingRef.current = false;
+      return;
+    }
+
     updatePointer(event.clientY);
     jumpToPointer(event.clientY, "smooth");
     const onMove = (moveEvent: MouseEvent) => {
@@ -768,7 +830,7 @@ export const ChatMinimap = memo(function ChatMinimap({
     };
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
-  }, [findNearestNode, scrollToNode, showPreview, updatePointer, visible]);
+  }, [findNearestNode, scrollContainer, scrollToNode, showPreview, updatePointer, visible]);
 
   const nearestNode = hovered && pointerY !== null ? findNearestNode(pointerY) : null;
   const nearestIndex = nearestNode?.index ?? null;
@@ -813,17 +875,21 @@ export const ChatMinimap = memo(function ChatMinimap({
 
       {allNodes.map((node) => {
         const distance = nearestIndex === null ? Infinity : Math.abs(node.index - nearestIndex);
-        const tickClass = distance === 0
-          ? styles.tickActive
-          : distance === 1
-            ? styles.tickNear
-            : distance === 2
-              ? styles.tickNext
-              : "";
+        const labelled = node.targetTurn.labels.length > 0;
+        const tickClass = labelled
+          ? styles.tickLabelled
+          : distance === 0
+            ? styles.tickActive
+            : distance === 1
+              ? styles.tickNear
+              : distance === 2
+                ? styles.tickNext
+                : "";
         return (
           <div
             key={node.index}
             data-minimap-node-index={node.index}
+            data-minimap-node-labelled={labelled ? "" : undefined}
             className={styles.cell}
             style={{ top: stripTop + node.index * pitch - (pitch - TICK_HEIGHT) / 2, height: pitch }}
           >
@@ -873,6 +939,12 @@ export const ChatMinimap = memo(function ChatMinimap({
                   : getUserPreview(nearestNode.targetTurn.userMessage)}
             </span>
           </button>
+          {nearestNode.targetTurn.labels.map((label, labelIndex) => (
+            <div key={labelIndex} className={styles.label} data-turn-label="" title={t("chat.entryLabel", { label })}>
+              <EntryLabelIcon size={10} />
+              <span dir="auto">{label}</span>
+            </div>
+          ))}
           {(() => {
             // The turn's last reply is its answer; earlier ones read as process.
             const lastIndex = nearestNode.targetTurn.assistantPreviews.length - 1;

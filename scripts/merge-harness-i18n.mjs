@@ -2,7 +2,7 @@
 // Merges the harness layer's UI copy into the built-in locale packages.
 //
 // The three UI tasks of a wave work in parallel, so they must not all edit
-// lib/i18n/messages/{en,zh-CN,zh-TW,ko,ru}.ts. Each writes its strings to a fragment
+// lib/i18n/messages/{en,zh-CN,zh-TW,ko,ru,ar}.ts. Each writes its strings to a fragment
 // lib/harness/i18n-<module>.json shaped { "<key>": { "en", "zh-CN", "zh-TW" } },
 // and this script (run by the main session at integration) inserts the missing
 // keys at the top of each package's message object. Existing keys are left
@@ -11,7 +11,7 @@
 // Package shapes (upstream v0.21.0, #1902): en.ts names its object
 // (`export const enMessages = {`, the keys are `MessageKey`'s and a missing
 // key fails tsc); the other locales inline it after `messages: {`. A fragment
-// may carry a "ko" or "ru" string; without one that package gets the English
+// may carry a "ko", "ru" or "ar" string; without one that package gets the English
 // text (the type needs every key), so translate it there by hand.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -25,6 +25,7 @@ const packages = {
   "zh-TW": join(root, "lib", "i18n", "messages", "zh-TW.ts"),
   ko: join(root, "lib", "i18n", "messages", "ko.ts"),
   ru: join(root, "lib", "i18n", "messages", "ru.ts"),
+  ar: join(root, "lib", "i18n", "messages", "ar.ts"),
 };
 /** The line after which a package's keys start, by package shape. */
 const anchors = [
@@ -58,6 +59,9 @@ for (const name of fragments) {
     }
     if (typeof value.ru !== "string" || value.ru.length === 0) {
       value.ru = value.en; // Russian likewise, until it is translated in ru.ts
+    }
+    if (typeof value.ar !== "string" || value.ar.length === 0) {
+      value.ar = value.en; // Arabic likewise (upstream #2201's locale), until it is translated in ar.ts
     }
     if (keys.has(key)) throw new Error(`${name}: duplicate key "${key}"`);
     keys.set(key, value);
