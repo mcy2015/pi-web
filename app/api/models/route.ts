@@ -1,7 +1,6 @@
 import { existsSync } from "fs";
 import { stat } from "fs/promises";
-import { homedir } from "os";
-import { resolve } from "path";
+import { normalizeDirectory } from "@/lib/directory-browser";
 import { getAgentDir, type SettingsManager } from "@earendil-works/pi-coding-agent";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import {
@@ -119,9 +118,9 @@ const EMPTY_MODELS: ModelsData = {
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  // The project-defaults row's placeholder offers "~/project"; resolve() would keep a
-  // leading ~ as a literal folder name, so expand it to the home directory first.
-  const requestedCwd = resolve((url.searchParams.get("cwd") || process.cwd()).replace(/^~(?=\/|$)/, homedir()));
+  // The project-defaults row's placeholder offers "~/project"; normalizeDirectory()
+  // expands ~, ~/ and, on Windows, ~\ before resolving the folder.
+  const requestedCwd = normalizeDirectory(url.searchParams.get("cwd") || process.cwd());
   const scopeAll = url.searchParams.get("scope") === "all";
   // A subagent run isolated in a worktree has that worktree removed when the run
   // finishes, yet its session file still records the worktree as its cwd. Fall back

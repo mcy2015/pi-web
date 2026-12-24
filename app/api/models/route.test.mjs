@@ -82,6 +82,26 @@ async function models(cwd, scope) {
   return { status: response.status, body: await response.json() };
 }
 
+test("expands home-relative cwd values before resolving them", async (t) => {
+  const previous = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = root;
+  if (process.platform === "win32") process.env.USERPROFILE = root;
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const inputs = ["~/repo"];
+  if (process.platform === "win32") inputs.push("~\\repo");
+  for (const input of inputs) {
+    const response = await models(input);
+    assert.equal(response.status, 200, input);
+    assert.deepEqual(response.body.modelList.map((m) => `${m.provider}:${m.id}`), ["acme:one"]);
+  }
+});
+
 test("a removed worktree is listed from the repo it branched from", async () => {
   // A finished subagent run: its worktree is gone, its session still names it as the cwd.
   const removed = join(`${repo}-worktrees`, "pi-web-agent-abc");

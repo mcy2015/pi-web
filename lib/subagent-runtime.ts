@@ -771,6 +771,9 @@ export function createSubagentController(
     const parentSessionId = request.parentContext.sessionManager.getSessionId();
     const parent = dependencies.getSession(parentSessionId);
     if (!parent?.isAlive()) throw new Error("Parent session is no longer available");
+    // Ephemeral parents have no persisted file and must not copy their in-memory
+    // conversation into a child's persistent transcript.
+    if (parent.ephemeral === true) throw new Error("Ephemeral parent sessions cannot start subagents");
     if (!parent.sessionFile) throw new Error("Parent session must be persisted before starting a subagent");
 
     let isolatedWorktree: { path: string; branch: string } | undefined;
@@ -810,9 +813,7 @@ export function createSubagentController(
       // an isolated run's throwaway worktree has no decision of its own to find.
       const projectTrusted = getProjectTrustStatus(parent.cwd, agentDir).trusted;
       const settingsManager = SettingsManager.create(childCwd, agentDir, { projectTrusted });
-      // An ephemeral parent is never persisted, so its conversation must not be
-      // copied into the child's persisted session file either.
-      const inheritedParentContext = inheritContext && parent.ephemeral !== true
+      const inheritedParentContext = inheritContext
         ? `The following is the active conversation context from the parent session. Use it only as background for the delegated task:\n${parentContextText(parent)}`
         : undefined;
       const promptPlan = buildSubagentPromptPlan({

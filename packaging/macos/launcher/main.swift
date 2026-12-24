@@ -34,6 +34,9 @@ func L(_ key: String, _ args: String...) -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var server: Process?
     private var runtimeURL: URL?
+    /// Serializes launch and watchdog rebuilds. prepareRuntime() rechecks completeness,
+    /// so queued watchdog ticks do not copy the payload more than once.
+    private let runtimeQueue = DispatchQueue(label: "com.agegr.pi-web.runtime", qos: .utility)
     /// Re-checks the runtime cache while running: a cleaner can delete it
     /// mid-session, and the copy is only rebuilt at launch otherwise.
     private var runtimeWatchdog: Timer?
@@ -67,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // from lives under the old name.
         Self.migrateFromLegacyName()
         buildStatusItem()
-        DispatchQueue.global(qos: .userInitiated).async {
+        runtimeQueue.async {
             do {
                 let runtime = try self.prepareRuntime()
                 DispatchQueue.main.async {
@@ -234,11 +237,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     private func checkRuntimeCache() {
-        guard let runtime = runtimeURL else { return }
+        guard !quitting, !updating, let runtime = runtimeURL else { return }
         guard !Self.runtimeComplete(runtime) else { return }
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        runtimeQueue.async { [weak self] in
             guard let self else { return }
-            _ = try? self.prepareRuntime()
+            do {
+                _ = try self.prepareRuntime()
+            } catch {
+                NSLog("Pi Web runtime rebuild failed: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -431,9 +438,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     // MARK: Quit
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        runtimeWatchdog?.invalidate()
         guard server?.isRunning == true else { return .terminateNow }
         quitting = true
-        runtimeWatchdog?.invalidate()
         stopServer { NSApp.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
@@ -535,6 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         helper.standardError = FileHandle.nullDevice
         try? helper.run()
         quitting = true
+        runtimeWatchdog?.invalidate()
         NSApp.terminate(nil)
     }
 
