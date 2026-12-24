@@ -1415,6 +1415,9 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
                 const labelMark = labels ? <EntryLabelMark key={`${keyPrefix}-labels-${messageKey}`} labels={labels} align={msg.role === "user" ? "end" : "start"} /> : null;
                 // One shape with or without notices, so lines arriving on a reload do not remount the view.
                 if (!isVisible || currentRefIdx === undefined) return <Fragment key={`${keyPrefix}-${messageKey}`}>{labelMark}{view}{noticeLines}</Fragment>;
+                // The row stamps the entry id for transcript geometry (lazy-load, scroll
+                // anchors, e2e read rows.children); the assistant message root stamps the
+                // same id one level down (MessageView.tsx) for message identity. Deliberate.
                 return (
                   <div key={`${keyPrefix}-${messageKey}`} data-entry-id={entryIds[idx]} ref={options.attachRef === false ? undefined : attachVisibleRef(idx, currentRefIdx)}>
                     {labelMark}

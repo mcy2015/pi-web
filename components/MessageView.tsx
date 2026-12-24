@@ -883,6 +883,11 @@ function AssistantMessageView({
     <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolCallStarts={toolCallStarts} stepStartedAt={recordedMs(message.timestamp)} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} onEnterSubagent={onEnterSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
   );
 
+  // Two-level entry stamping is deliberate: this assistant root carries the id
+  // at the message level (#698 branch-from-selected-text reads it via
+  // closest("[data-message-role]"); e2e uses :not([data-message-role]) to tell
+  // it from the row), and the transcript row stamps the same id one level up
+  // (ChatWindow.tsx) for scroll/lazy-load geometry. Do not deduplicate.
   return (
     <div
       data-message-role="assistant"
