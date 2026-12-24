@@ -61,6 +61,8 @@ interface HostSession {
   readonly inner: AgentSessionLike;
   readonly sessionFile: string;
   readonly cwd: string;
+  /** True for an in-memory session that is never persisted (AgentSessionWrapper.ephemeral). */
+  readonly ephemeral?: boolean;
   isAlive(): boolean;
   isRunning(): boolean;
   waitUntilReady(): Promise<void>;
@@ -808,7 +810,9 @@ export function createSubagentController(
       // an isolated run's throwaway worktree has no decision of its own to find.
       const projectTrusted = getProjectTrustStatus(parent.cwd, agentDir).trusted;
       const settingsManager = SettingsManager.create(childCwd, agentDir, { projectTrusted });
-      const inheritedParentContext = inheritContext
+      // An ephemeral parent is never persisted, so its conversation must not be
+      // copied into the child's persisted session file either.
+      const inheritedParentContext = inheritContext && parent.ephemeral !== true
         ? `The following is the active conversation context from the parent session. Use it only as background for the delegated task:\n${parentContextText(parent)}`
         : undefined;
       const promptPlan = buildSubagentPromptPlan({
