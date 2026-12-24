@@ -144,8 +144,8 @@ rm -rf .next
 note ".next removed (production build and Turbopack dev are mutually exclusive)."
 
 # Steps beyond the publish are manual by design: npm's registry processes a new
-# version asynchronously (PUT 202 ≠ installable yet), so an immediate
-# `npm i -g @latest` can install the previous version; upgrade and verify the
-# local launchd service only after the registry serves the new tarball.
+# version asynchronously (PUT 202 ≠ installable yet), so upgrade only after the
+# registry serves the new tarball. This machine upgrades through the Mac app
+# (launchd and the global npm package were retired 2026-12-19).
 printf '\n\033[32mRelease v%s published.\033[0m\n' "$(version)"
-note "next (manual): npm i -g ${PKG}@$(version) && launchctl kickstart -k gui/$(id -u)/com.agegr.pi-web"
+note "next (manual): scripts/update-mac-app.sh  (add --local to bundle this working tree instead)"
