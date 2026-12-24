@@ -9,7 +9,9 @@
 // never happen inside the signed bundle, and a translocated or read-only
 // bundle could not take the write at all. Caches, because the copy can always
 // be made again from the bundle: Time Machine skips it, cleaners know it, and
-// deleting the app leaves only a cache behind.
+// deleting the app leaves only a cache behind. A cleaner may still delete the
+// copy mid-run, so the launcher re-checks it while running and rebuilds it from
+// the bundle (see runtimeComplete and scheduleRuntimeWatchdog).
 
 import AppKit
 
@@ -32,6 +34,9 @@ func L(_ key: String, _ args: String...) -> String {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation {
     private var server: Process?
     private var runtimeURL: URL?
+    /// Re-checks the runtime cache while running: a cleaner can delete it
+    /// mid-session, and the copy is only rebuilt at launch otherwise.
+    private var runtimeWatchdog: Timer?
     /// Whether the running server listens on the network: the π menu shows
     /// this, not the stored switch, so the user can always turn off what runs.
     private var serverRemote = false
@@ -66,7 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             do {
                 let runtime = try self.prepareRuntime()
                 DispatchQueue.main.async {
-                    do { try self.startServer(runtime: runtime) } catch { self.fail(error.localizedDescription) }
+                    do {
+                        try self.startServer(runtime: runtime)
+                        self.scheduleRuntimeWatchdog()
+                    } catch { self.fail(error.localizedDescription) }
                 }
             } catch {
                 DispatchQueue.main.async { self.fail(error.localizedDescription) }
@@ -162,6 +170,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
     }
 
+    /// The payload files the server starts from; a cache missing any of them (or
+    /// its marker) is incomplete and must be rebuilt. fork: the payload is
+    /// @mcy2015/pi-web, the fork's own npm package.
+    private static let runtimeNeededFiles = ["exit-with-app.cjs", "app/node_modules/@mcy2015/pi-web/bin/pi-web.js",
+                                             "app/node_modules/@mcy2015/pi-web/.next/BUILD_ID"]
+
+    /// A cache copy is whole only with its marker and everything the server
+    /// starts from; a cleaner may have emptied it in part (CleanMyMac deleted
+    /// this folder mid-run once, 2026-12-20).
+    private static func runtimeComplete(_ target: URL) -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: target.appendingPathComponent(".complete").path)
+            && fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path)
+            && runtimeNeededFiles.allSatisfy { fm.fileExists(atPath: target.appendingPathComponent($0).path) }
+    }
+
     private func prepareRuntime() throws -> URL {
         let fm = FileManager.default
         guard let payload = Bundle.main.resourceURL?.appendingPathComponent("payload"),
@@ -179,16 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         let target = support.appendingPathComponent(id)
         let marker = target.appendingPathComponent(".complete")
-        // A cleaner may have emptied the cache in part: the copy is whole only
-        // with its marker and what the server starts from.
-        // fork: the payload is @mcy2015/pi-web, the fork's own npm package
-        let needed = ["exit-with-app.cjs", "app/node_modules/@mcy2015/pi-web/bin/pi-web.js",
-                      "app/node_modules/@mcy2015/pi-web/.next/BUILD_ID"]
-        if fm.fileExists(atPath: marker.path),
-           fm.isExecutableFile(atPath: target.appendingPathComponent("node/bin/node").path),
-           needed.allSatisfy({ fm.fileExists(atPath: target.appendingPathComponent($0).path) }) {
-            return target
-        }
+        if Self.runtimeComplete(target) { return target }
 
         try fm.createDirectory(at: support, withIntermediateDirectories: true)
         let staging = support.appendingPathComponent(".staging-\(ProcessInfo.processInfo.processIdentifier)")
@@ -205,6 +220,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             try? fm.removeItem(at: support.appendingPathComponent(entry))
         }
         return target
+    }
+
+    /// Watches the runtime cache while the app runs. A cleaner can delete it
+    /// mid-session (it did once); rebuilding the folder is enough — the running
+    /// server's open handles survive deletion — so no restart is involved, and
+    /// a later manual restart finds a whole copy.
+    private func scheduleRuntimeWatchdog() {
+        runtimeWatchdog?.invalidate()
+        runtimeWatchdog = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.checkRuntimeCache()
+        }
+    }
+
+    private func checkRuntimeCache() {
+        guard let runtime = runtimeURL else { return }
+        guard !Self.runtimeComplete(runtime) else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            _ = try? self.prepareRuntime()
+        }
     }
 
     /// A downloaded app carries the browser's quarantine flag on every file
@@ -398,6 +433,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard server?.isRunning == true else { return .terminateNow }
         quitting = true
+        runtimeWatchdog?.invalidate()
         stopServer { NSApp.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
