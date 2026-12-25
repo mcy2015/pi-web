@@ -130,6 +130,10 @@ hooks/
   useGitFileStats.ts       per-file +n −m working-tree counts for written-file chips: one /api/git/status fetch per cwd per 10 s
 public/
   web-cards/plan-question/card.ts   the plan-question inline extension's ADR 0008 web card for both ask_user and plan_mode_question (lib/harness/plan-question-extension.ts opens the ctx.ui.custom request it claims), in ZCode's elicitation layout — pill, pager, borderless rows, the own answer as the last row, Dismiss / Continue / Submit: one self-contained module — no imports, erasable TypeScript, old Safari 16.2 syntax — served from public/ for `<inline:plan-question>`; its wording follows navigator.language
+docs/
+  mcp-secrets.zh-CN.md      the user-facing account of the form and the keychain (Chinese): the four sources and their defaults, add, edit, remove and forget, how to read the detail's tags, the known limits, the security model, a troubleshooting table
+e2e/
+  mcp-form.mjs               the Settings › MCP form under browser regression (run last by e2e/run.mjs): source tags, kept rows, a description-only save, the edit's Undo, a removed row, an add, a phone's viewport; the Keychain source is read, never picked
 ```
 
 ---

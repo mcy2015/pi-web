@@ -97,6 +97,12 @@ Coverage:
   chosen folder gets the fresh composer. Another project's "+" and New in a
   folder that exists start at once. No session is created.
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
+- Settings › MCP's form (`mcp-form.mjs`, desktop and phone Chromium): a
+  listed server's source tags, the edit pane's kept rows, a description-only
+  save without a Test, a removed row with one, the edit's Undo, an add through
+  the form, and the kept rows' buttons inside a phone's viewport. The fixture
+  holds literal and `${VAR}` values only; the Keychain source is read, never
+  picked.
 
 Model prompts, live model streaming, and agent execution are outside this suite.
 Failures save a screenshot, Playwright trace, and server log under

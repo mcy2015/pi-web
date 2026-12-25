@@ -43,6 +43,7 @@ import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 import { checkMissingCwdNewSession, createMissingCwdNewSessionFixtures } from "./missing-cwd-new-session.mjs";
 import { checkThemes } from "./themes.mjs";
+import { checkMcpForm, createMcpFormFixtures } from "./mcp-form.mjs"; // fork: mcp-form
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const mode = process.env.E2E_SERVER_MODE || "dev";
@@ -327,6 +328,7 @@ try {
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
   const missingCwdFork = createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp });
   const missingCwdNewSession = createMissingCwdNewSessionFixtures({ agentDir, sessionDir, timestamp });
+  const mcpForm = createMcpFormFixtures({ agentDir }); // fork: mcp-form
 
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
@@ -1006,6 +1008,7 @@ try {
   await checkMissingCwdNewSession({ browser, base, artifacts, fixture: missingCwdNewSession, api });
   await checkPanelSizes({ browser, base, project });
   await checkThemes({ browser, base, artifacts });
+  await checkMcpForm({ browser, base, artifacts, fixture: mcpForm }); // fork: mcp-form
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

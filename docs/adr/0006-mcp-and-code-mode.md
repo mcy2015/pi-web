@@ -11,6 +11,19 @@ Per-entry approval of project servers was dropped after P1 in favor of the
 CLI's project trust (see "Safety"). Statements that building P2 proved wrong
 are corrected in place below.
 
+Amended 2026-12-25 (fork): a second way to add or edit a server, the form
+(`components/McpServerForm.tsx`, fork-local; the notes are in
+`docs/agents/mcp-settings.md`), widens three statements below without reversing
+them. It sends rows and scalars, read strictly, checked and validated with the
+same SDK validator — an edit under the file's lock, against the entry's content
+key; the paste pane still sends text, never a config. On macOS a secret's
+source may be the login keychain, which the CLI reads too: `mcp.json` keeps a
+reference Pi Web wrote and may rotate or forget; a keychain row may go into a
+project (its detail keeps the warning, the trust dialog names the item), a
+literal secret is still global-only. An edit is undoable for 60 seconds like a
+removal (the fork's own hold, `/api/mcp/form`), and a removal keeps its keychain
+items until they are forgotten. Masking is as decided.
+
 ## Context
 
 pi 0.99 ships three built-in extensions with the CLI: `codemode` (the model
@@ -404,8 +417,8 @@ restores the branch's tool set from its transcript.
   project servers in the trust dialog, `/mcp` interception, and, in the host,
   trust read afresh before every prompt and a report of each server's state.
 - **P3.** Registry search, resolving `github.com/mcp` by-name links, editing an
-  existing entry, TOML and YAML paste, per-tool exposure, the same
-  fresh-folder fix for Plugins and Skills.
+  existing entry (the fork's form does; see Status), TOML and YAML paste, per-tool
+  exposure, the same fresh-folder fix for Plugins and Skills.
 - **P4.** Per-session switches, MCP for subagents (`mcp: on` is in place;
   `inherit` and choosing servers per profile are not), and dropping the
   internals adapter once upstream exports what it needs.
