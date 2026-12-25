@@ -1,6 +1,6 @@
 # pi-web Settings › MCP：表单式直接配置 + 密钥安全存储（设计方案）
 
-状态：**v2 定稿（2026-12-25；一轮独立审核后修订，四个待拍板点已由用户决定，见 §13）。实施进度：M1 后端地基已完成（2026-12-25，独立审核 APPROVE，全量测试绿；实施决定见 §6.1 末尾），M2 起未开工。**来源：会话 `01a2ab0a`（给 pi-web 接 Strata Hub MCP）暴露的问题。
+状态：**v2 定稿（2026-12-25；一轮独立审核后修订，四个待拍板点已由用户决定，见 §13）。实施进度：M1 后端地基、M2 保存路由（`POST /api/mcp { action: "save" }` + fork-local `/api/mcp/form` 的 undo / forget / stores）已完成（2026-12-25，各经一轮独立审核 APPROVE，全量测试绿；实施决定见 §6.1 末尾与 §8 末尾），M3 起未开工。**来源：会话 `01a2ab0a`（给 pi-web 接 Strata Hub MCP）暴露的问题。
 范围：fork `mcy2015/pi-web` `personal/main`（HEAD `6e0f2d14`，pi 1.11.0）。本文只做设计；实施按 §10 拆分，每段独立验证。
 
 **v2 相对 v1 的修订（独立审核结论，已逐条核实）**
@@ -125,6 +125,7 @@ Settings › MCP
              编辑 = 在锁内把「表单发出的键」打到原始条目上：发了的键设置/删除，没发的键（timeout、protocol、type、oauth…）原样保留
 3  校验：name-invalid / name-taken(带 suggestedName) → validationProblem → SDK validateMcpServerConfig
         → PI_WEB_PASSWORD → literalSecretFields(entry) 非空且 scope=project → secret-global-only（fields 沿用其输出）
+        编辑时 `secret-global-only` 只看相对现状**新增**的字面密钥（没碰过的既有明文不阻止其它编辑）
 4  钥匙串（仅 store 可用时）：对 source=keychain 且带新密钥的行逐个 put（spawnSync，timeout 10 s）；先校验密钥文本(secret-invalid)
         覆盖规则：条目不存在 → 创建；正在保存的条目本来就引用这个 service/account → 允许 -U；其它一律 secret-store-conflict(409)
         store 不可用 / 超时 / 非零退出 → secret-store-unavailable(409，提示「钥匙串是否锁定」），mcp.json 一个字节不动
@@ -168,7 +169,7 @@ MCP 连接解析 `!command` **不缓存**（§3），所以：**Test、新会话
 - **忘记**：`POST /api/mcp/secret { action: "forget", service, account }`，守卫与其它变更一致（origin、JSON、`mcp-off` 409）；只删 `pi-web.mcp.*`（否则 409 `secret-not-managed`）；仍被全局或当前项目文件里的条目引用 → 409 `secret-in-use`（列出引用者），页面只对无人引用的孤儿提供这个按钮。
 - **删除服务器**：钥匙串条目**默认保留**（Undo 60 s 会把引用原样放回；自动删会让 Undo 产生坏引用）。删除成功后的通知里多一行「钥匙串条目 … 已保留 · 忘记」（来自删除前列表的 `secretSources`）。
 - **改名**：引用自带 service/account，不随改名变；详情页如实显示。**改名的副作用**（表单在改名时提示）：OAuth 凭据按 `mcp__<name>|<url>` 存在 `mcp-auth.json`（改名 = 显示为未登录、动态注册丢失）；工具命名空间 `mcp__<name>__` 变化；状态库旧记录被剪。对 `signedIn` / `oauthStateStored` 的条目，改名前表单明确警告。
-- **编辑的 Undo**：被替换的旧条目进同一份 60 s 暂存（`holdRemovedEntry`），Undo 把它放回原位置——被整体替换的遮罩 URL / args 因此可逆。
+- **编辑的 Undo**：被替换的旧条目进编辑自己的 60 s 暂存（`lib/mcp-form-undo.ts`，`holdEditedEntry`；撤回走 `/api/mcp/form`，见 §8 实施决定），Undo 把它放回原位置——被整体替换的遮罩 URL / args 因此可逆。
 
 ### 5.7 安全模型（诚实版）
 
@@ -299,6 +300,10 @@ POST /api/mcp/secret  { action: "forget", service, account }
 - 浏览器发的 `form` 是结构化数据（与 ADR 0006「发粘贴不发配置」不矛盾：那条规则针对的是**粘贴文本**的不可信；表单路径的安全由「服务端只认已知键 + 明文一律转义 + 引用/命令来源必须显式选择 + SDK 校验」保证）。
 - 客户端：表单面板自己发请求（fork-local 的 `postMcpSave()`，基于已导出的 `requestMcpJson()`），自己管 busy，成功后通过一个回调把应答交给 `McpConfig`（`applyOverview` + 选中行 + Test）；不扩上游的 `McpActionRequest` 联合与 `runAction`。
 - 不另加 `Cache-Control`：现有 `/api/mcp` 的 GET / POST 都不设，POST 应答本就不缓存，且应答里没有密钥。
+- **实施决定（M2，2026-12-25）**：`/api/mcp/secret` 与编辑 Undo 合并为 fork-local 的 `/api/mcp/form`（`app/api/mcp/form/route.ts`；GET `{ stores }`、POST `{ action: "undo", token }`、`{ action: "forget", service, account }`），上面 `/api/mcp/secret` 的两条按此读。
+  原因：上游 `undo` 只会重插被删条目、遇同名存在就答 `undo-name-taken`，而编辑的撤回需要「替换」被改掉的那条，所以单独走 fork 路由（零注册点），不进 `app/api/mcp/route.ts` 的 switch。
+  `forget` 的引用扫描把 `keychain-custom` 也算在内：用户手写命令指向同一托管条目时，删掉条目同样会坏；有引用一律 409 `secret-in-use`，不问 store。
+  `available()` 的判定在 SDK 校验之后；`forget` 在任一文件读不出时拒绝（409 + 文件问题的 reason）。
 
 ## 9. 文件落点
 

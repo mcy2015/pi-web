@@ -45,6 +45,7 @@ import { mcpOAuthUrl, signOutMcpServer } from "@/lib/mcp-sign-in";
 import { forgetMcpEntryStatuses } from "@/lib/mcp-status";
 import { findWebPasswordField } from "@/lib/mcp-transport";
 import { holdRemovedEntry, returnRemovedEntry, takeRemovedEntry } from "@/lib/mcp-undo";
+import { handleMcpSave } from "@/lib/mcp-form-route"; // fork: mcp-form
 import type { PiSdkInternals } from "@/lib/pi-sdk-internals";
 import { invalidateModelsCache } from "@/lib/models-cache";
 import { freshFolderTrustBreadth, getProjectTrustStatus, trustFreshFolderAndWrite } from "@/lib/project-trust";
@@ -572,6 +573,7 @@ async function addServer(
 //   set-in-project: { name, enabled } → a global server on or off in `cwd`'s project alone
 //   undo: { token } (from a remove's `undo`)
 //   add: { text, scope, values?, secretReferences?, server?, name?, rawPi?, trustFolder?, confirmHostEnv? }
+//   save: { scope, form, edit?: { name, configKey }, trustFolder? } (fork: mcp-form, lib/mcp-form-route.ts)
 // `cwd` is the panel's project: required for a project server, and the
 // overview in the answer covers it.
 export async function POST(req: Request) {
@@ -639,8 +641,10 @@ export async function POST(req: Request) {
       }
       case "add":
         return await addServer(agentDir, project, internals, body);
+      case "save":
+        return await handleMcpSave({ agentDir, project, internals, body }); // fork: mcp-form
       default:
-        return mcpRefusalResponse(400, "invalid-request", "action must be add, enable, disable, remove, set-enabled, set-exposure, set-in-project, undo or sign-out");
+        return mcpRefusalResponse(400, "invalid-request", "action must be add, save, enable, disable, remove, set-enabled, set-exposure, set-in-project, undo or sign-out"); // fork: mcp-form
     }
   } catch (error) {
     return mcpRefusalResponse(500, "internal", errorMessage(error));

@@ -228,7 +228,11 @@ function integerText(text: string, max?: number): boolean {
  * Everything wrong with the form before anything is written; `[]` when fine.
  * `scope: "project"` + `authProvider` → "scalar-invalid" (auth is global-only,
  * pi's rule). In edit mode an absent `command` / `url` keeps the stored one;
- * only the selected transport's is required.
+ * only the selected transport's is required. The other transport's fields —
+ * `headers` and a set `oauth.clientSecret` for a stdio server, `env`, `args`
+ * and `cwd` for an HTTP one — are refused: neither encoding has a place for
+ * them, and an edit would write them onto the entry. A `remove` row of the
+ * other side is let through, since it changes nothing.
  */
 export function formProblems(form: McpServerForm, options: { mode: "create" | "edit"; scope: "global" | "project" }): McpFormFieldProblem[] {
   const { mode, scope } = options;
@@ -269,6 +273,11 @@ export function formProblems(form: McpServerForm, options: { mode: "create" | "e
     const seen = new Set<string>();
     rows?.forEach((row, index) => {
       const base = `${kind === "env" ? "env" : "headers"}[${index}]`;
+      // The other transport's list: only a `remove` is harmless there, taking a key from an entry that has none.
+      if (form.transport === (kind === "header" ? "stdio" : "http") && row.op !== "remove") {
+        add(`${base}.op`, "row-invalid", kind === "header" ? "a stdio server has no headers" : "an HTTP server has no env");
+        return;
+      }
       // Header names are case-insensitive; environment variable names are not.
       const identity = kind === "header" ? row.key.toLowerCase() : row.key;
       if (row.key.trim() === "") add(`${base}.key`, "row-invalid", "empty");
@@ -291,8 +300,10 @@ export function formProblems(form: McpServerForm, options: { mode: "create" | "e
   if (form.oauth) {
     const { clientSecret, callbackPort, clientRegistration } = form.oauth;
     if (clientSecret !== undefined) {
-      if (clientSecret.op === "set") valueProblems({ kind: "oauth-client-secret" }, clientSecret.value, "oauth.clientSecret.value", false);
-      else if (mode === "create") add("oauth.clientSecret.op", "row-invalid", "keep and remove are edit-only");
+      if (clientSecret.op === "set") {
+        if (form.transport === "stdio") add("oauth.clientSecret.op", "row-invalid", "a stdio server has no oauth");
+        else valueProblems({ kind: "oauth-client-secret" }, clientSecret.value, "oauth.clientSecret.value", false);
+      } else if (mode === "create") add("oauth.clientSecret.op", "row-invalid", "keep and remove are edit-only");
     }
     if (callbackPort !== undefined && callbackPort !== "" && !integerText(callbackPort, 65535)) add("oauth.callbackPort", "scalar-invalid");
     if (clientRegistration !== undefined && !(CLIENT_REGISTRATIONS as readonly string[]).includes(clientRegistration)) {
@@ -303,12 +314,16 @@ export function formProblems(form: McpServerForm, options: { mode: "create" | "e
   if (form.timeout !== undefined && form.timeout !== "" && !integerText(form.timeout)) add("timeout", "scalar-invalid");
   if (form.protocol !== undefined && !(PROTOCOLS as readonly string[]).includes(form.protocol)) add("protocol", "scalar-invalid");
   if (form.args !== undefined && (!Array.isArray(form.args) || form.args.some((arg) => typeof arg !== "string"))) add("args", "scalar-invalid");
+  // The other transport's scalars: `"` is the removal of a key, which an HTTP entry never had.
+  else if (form.transport === "http" && form.args && form.args.length > 0) add("args", "scalar-invalid", "an HTTP server has no args");
+  if (form.transport === "http" && form.cwd !== undefined && form.cwd !== "") add("cwd", "scalar-invalid", "an HTTP server has no cwd");
   if (form.enabled !== undefined && typeof form.enabled !== "boolean") add("enabled", "scalar-invalid");
   // `MCP_EXPOSURES`, through its guard.
   if (form.exposure !== undefined && !isMcpExposure(form.exposure)) add("exposure", "scalar-invalid");
   if (form.authProvider !== undefined && form.authProvider !== "") {
     if (/\s/.test(form.authProvider)) add("authProvider", "scalar-invalid", "whitespace");
     if (scope === "project") add("authProvider", "scalar-invalid", "global-only");
+    if (form.transport === "stdio") add("authProvider", "scalar-invalid", "a stdio server sends no provider token");
   }
   return problems;
 }
