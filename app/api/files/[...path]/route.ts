@@ -45,6 +45,7 @@ import { createDirectory, deleteEntry, FileManageError, moveEntry, resolveManage
 import { FileWriteError, writeFileContent } from "@/lib/harness/file-write"; // fork: file-write
 import { MAX_TEXT_EDIT_REQUEST_BYTES, TextEditError } from "@/lib/text-edit";
 import { resolveEditableFile, writeEditedTextFile } from "@/lib/text-edit-write";
+import { compareFileNames } from "@/lib/search-tree";
 
 const FILE_REQUEST_TYPES = ["list", "read", "download", "meta", "preview", "watch", "html-preview"] as const;
 type FileRequestType = typeof FILE_REQUEST_TYPES[number];
@@ -691,9 +692,9 @@ export async function GET(
         return [hidden ? { ...entry, hidden } : entry];
       })
       .sort((a, b) => {
-        // Dirs first, then files, both alphabetically
+        // Dirs first, then files, both by name
         if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-        return a.name.localeCompare(b.name);
+        return compareFileNames(a.name, b.name);
       });
 
     return NextResponse.json({
