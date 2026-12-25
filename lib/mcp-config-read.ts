@@ -36,6 +36,7 @@ import { getGlobalSettingsPath } from "./global-settings-file";
 import { mcpConfigKey, mcpEntryConfigKey } from "./mcp-config-key";
 import { jsonErrorMessage } from "./mcp-json-error";
 import { isMcpOverrideEntry, MCP_OVERRIDE_KEYS, mcpOverrideRefusal } from "./mcp-override";
+import { annotateHostUnsetVariables, describeFormFieldsInto } from "./mcp-secret-sources"; // fork: mcp-form
 import { maskArgs, maskCommand, maskUrl } from "./mcp-secrets";
 import { mcpOAuthStoreKeys } from "./mcp-sign-out";
 import { readMcpHostInactive, withMcpStatuses } from "./mcp-status";
@@ -493,6 +494,7 @@ function describeServer(
     .filter((field) => !isCommand(field.value))
     .map((field): McpVariableReference => ({ ...fieldRef(field), variables: variableNames(field.value) }))
     .filter((reference) => reference.variables.length > 0);
+  describeFormFieldsInto(info, config, variableNames); // fork: mcp-form
   const webPasswordField = internals
     ? findWebPasswordField(config, internals)
     : values.find((field) => field.value.toUpperCase().includes(WEB_PASSWORD_VARIABLE));
@@ -901,6 +903,7 @@ export async function readMcpOverview(options: McpOverviewOptions): Promise<McpR
     // The panel's rule for a project's servers being read (`trust.decision === true`).
     projectUntrusted: projectInfo?.trust?.decision !== true,
   });
+  annotateHostUnsetVariables(servers, environment); // fork: mcp-form
   // A file whose servers are all listed: statuses of names it no longer defines can go.
   const listedFiles = files.filter((file) => !file.problems.some((item) => item.reason !== "auto-enable-codemode-invalid"));
   return {

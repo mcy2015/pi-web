@@ -205,6 +205,21 @@ export interface McpVariableReference extends McpConfigFieldRef {
   variables: string[];
 }
 
+/** (fork: mcp-form) Where the value of an env var, header or `oauth.clientSecret` comes from, named without resolving anything. */
+export type McpSecretSourceName = "keychain" | "keychain-custom" | "command" | "env" | "literal";
+export interface McpSecretSource {
+  kind: McpConfigFieldRef["kind"];
+  /** The variable or header name; absent for `oauth.clientSecret`. */
+  name?: string;
+  /** `keychain`: a reference Pi Web wrote (service `pi-web.mcp.*`), which it may rotate or forget. `keychain-custom`: the user's own `security` command, shown but never rewritten. */
+  source: McpSecretSourceName;
+  /** `keychain`: always; `keychain-custom`: when the command names exactly one. */
+  service?: string;
+  account?: string;
+  /** A `keychain` reference that sends `"<scheme> <secret>"`; absent when the value is the secret alone. */
+  scheme?: "Bearer" | "Basic" | "Token";
+}
+
 export type McpConfigFileProblemReason =
   /** The file is not JSON. */
   | "unparsable"
@@ -331,6 +346,16 @@ export interface McpServerInfo {
    * file holds it now (same `configKey`).
    */
   status?: McpServerStatus;
+  /** (fork: mcp-form) One per env, header and `oauth.clientSecret` string value, in `resolvedConfigValues()` order; absent when the entry has none. */
+  secretSources?: McpSecretSource[];
+  /** (fork: mcp-form) Global entries only: variables the entry references that are unset in Pi Web's process environment (empty string counts as unset); absent when all are set. */
+  hostUnsetVariables?: string[];
+  /** (fork: mcp-form) As written, for the edit form. */
+  timeout?: number;
+  protocol?: string;
+  type?: string;
+  /** (fork: mcp-form) The keys of `oauth`, values never sent; absent when empty or absent. */
+  oauthNames?: string[];
 }
 
 /** How a connection test ended (`POST /api/mcp/test`). */
