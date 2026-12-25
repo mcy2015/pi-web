@@ -70,7 +70,7 @@ The Phase 2c rows above are unchanged.
 
 ## Touches moved or added by the v0.25.0 sync
 
-`personal/main` merged upstream `agegr/pi-web` `167d493f` (Release v0.25.0, the tag itself) on 2026-12-25: 40 upstream commits, 164 files (+4597 −724) over the v0.24.1 base `e67ea2be`, 18 conflicted files (none a modify/delete). The fork's version becomes **0.25.0** with this merge, as the rule has it; npm's latest is 0.24.1, so the next fork release is `scripts/release-fork.sh` publishing 0.25.0 as it stands. What the merge did to the fork's touches:
+`personal/main` merged upstream `agegr/pi-web` `167d493f` (Release v0.25.0; the annotated tag `v0.25.0` peels to it) on 2026-12-25: 40 upstream commits, 164 files (+4597 −724) over the v0.24.1 base `e67ea2be`, 18 conflicted files (none a modify/delete). The fork's version becomes **0.25.0** with this merge, as the rule has it; npm's latest is 0.24.1, so the next fork release is `scripts/release-fork.sh` publishing 0.25.0 as it stands. What the merge did to the fork's touches:
 
 | File | Where | What | Lines | Status |
 |---|---|---|---|---|

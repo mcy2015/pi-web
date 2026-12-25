@@ -77,7 +77,7 @@ test("the desktop bar's labels give way to their icons when the bar itself is to
   // (showChat-gated, bordered), so the group sits between the title and the Debug button.
   assert.match(
     source,
-    /<div className="top-bar-actions" style=\{\{ flex: 1, minWidth: 0, height: "100%", display: "flex", alignItems: "stretch" \}\}>\s*\{renderProjectTrustWarning\(false\)\}\s*\{renderChatToolbarActions\(false\)\}\s*\{renderTopBarSessionTitle\(\)\}[\s\S]*?\{renderDebugButton\(false\)\}\s*\{renderSessionStatsButton\(false\)\}\s*<\/div>\s*\)\}\s*<\/div>/,
+    /<div className="top-bar-actions" style=\{\{ flex: 1, minWidth: 0, height: "100%", display: "flex", alignItems: "stretch" \}\}>\s*\{renderProjectTrustWarning\(false\)\}\s*\{renderChatToolbarActions\(false\)\}\s*\{renderTopBarSessionTitle\(\)\}\s*\{\/\* Usage, Debug and the session's usage numbers share one right-aligned group\. \*\/\}\s*\{showChat && \(\s*<div style=\{\{ marginLeft: "auto", display: "flex", height: "100%", borderLeft: "1px solid var\(--border\)" \}\}>\s*\{renderUsageButton\(false\)\}\s*\{renderDebugButton\(false\)\}\s*\{renderSessionStatsButton\(false\)\}\s*<\/div>\s*\)\}\s*<\/div>/,
   );
   // Every text label of a desktop button goes; the name stays in aria-label and title.
   const actions = body("renderChatToolbarActions", "const renderSessionStatsButton");
