@@ -1,0 +1,221 @@
+/* The server form's own layout (components/McpServerForm.tsx): what SettingsUi
+   has no primitive for — the server type's segmented control, the env/header
+   row editor and the folded sections. Boxes and lines reuse the add pane's
+   classes from app/settings.css (.mcp-add-input, .mcp-config-line). */
+
+/* Server type: two segments, the chosen one marked as the scope switch marks its option. */
+.segmented {
+  display: inline-flex;
+  height: 30px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.segment {
+  padding: 0 12px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.segment:not(:last-child) {
+  border-right: 1px solid var(--border);
+}
+
+.segment:hover {
+  color: var(--text);
+}
+
+.segment[aria-pressed="true"] {
+  background: var(--bg-selected);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.segment:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* A folded section (OAuth, Advanced): its title closes it, its fields follow in the stack's rhythm. */
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.details > summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid currentColor;
+  transition: transform var(--motion-hover-out) var(--motion-ease);
+}
+
+.details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.details > summary:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* The row editor: name | value | source | remove, the value's extras under the value; two rows on a phone. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: grid;
+  grid-template-areas: "name value source remove";
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto 32px;
+  gap: 6px;
+  align-items: start;
+}
+
+/* The client secret: a value and its source, no name and nothing to remove. */
+.rowWithoutName {
+  grid-template-areas: "value source";
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name {
+  grid-area: name;
+}
+
+.value {
+  grid-area: value;
+}
+
+.source {
+  grid-area: source;
+}
+
+.remove {
+  grid-area: remove;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.remove:hover {
+  color: var(--danger);
+}
+
+.remove:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A dropdown of words, not literal text: the interface font, as wide as its longest option. */
+select.select {
+  width: auto;
+  max-width: 100%;
+  font-family: inherit;
+}
+
+/* A multi-line box (arguments, a command): the add pane's box with room for lines. */
+textarea.textarea {
+  height: auto;
+  min-height: 56px;
+  padding: 6px 10px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+/* The fields as one group, disabled while a save is on its way: a fieldset
+   without its chrome, spacing its children as the detail stack does. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+/* A block's title above its rows. */
+.blockTitle {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The scheme of a keychain Authorization header, under the value it prefixes. */
+.scheme {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+/* Cancel at the left, Add pushed to the right; on a phone the Add keeps its own line. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .row {
+    grid-template-areas:
+      "name source remove"
+      "value value value";
+    grid-template-columns: minmax(0, 1fr) auto 32px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .details > summary::before {
+    transition: none;
+  }
+}

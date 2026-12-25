@@ -151,7 +151,9 @@ import {
   type McpTestRun,
   type McpWriteBlock,
 } from "./mcp-config-helpers";
-import { McpAddServer, type McpAddActionRequest } from "./McpAddServer";
+import { type McpAddActionRequest } from "./McpAddServer"; // fork: mcp-form
+import { McpAddPane } from "./McpAddPane"; // fork: mcp-form
+import { mcpFormSavedPlan } from "./mcp-server-form-helpers"; // fork: mcp-form
 import { EMPTY_MCP_ADD_DRAFT, type McpAddDraft } from "./mcp-add-helpers";
 import { McpSignInRow } from "./McpSignIn";
 import {
@@ -172,6 +174,7 @@ import {
 } from "./mcp-sign-in-helpers";
 import { projectTrustReloadKey, scopeLabel } from "./settings-ui-helpers";
 import type { MessageKey, Translate } from "@/lib/i18n/types";
+import type { McpSaveSuccessBody } from "@/lib/mcp-form-route"; // fork: mcp-form
 
 /** What the panel has loaded; a project the route refused leaves the global listing and `projectError`. */
 export type McpConfigLoad =
@@ -717,6 +720,26 @@ export function McpConfig({
     if (listed && !mcpTestBlock(listed, result.data)) void testServer(listed);
   }, [cwd, onProjectTrustChanged, runAction, testServer]);
 
+  // A save from the form pane (M3) answers as an Add does: the overview after it replaces the
+  // listing, the saved server's row is selected and tested once, and the Added notice says what was
+  // written. The pane sends the request itself and reports the save over; meanwhile the busy key is
+  // `form-save`, which every other control waits for as for any change.
+  const formSaved = useCallback((body: McpSaveSuccessBody) => { // fork: mcp-form
+    const plan = mcpFormSavedPlan(body, cwd);
+    applyOverview(body, plan.key);
+    setAdding(false);
+    setGroupStatus(null);
+    // What was pasted before is not the next Add's: the pane opens fresh, as after a paste's Add.
+    setAddDraft(EMPTY_MCP_ADD_DRAFT);
+    setAddFailure(null);
+    // The pane goes with its form: focus moves to the saved server's row, which the answer selected.
+    setFocusBack({ control: null, toSelectedRow: true });
+    setAdded(plan.added);
+    if (plan.trust && cwd) onProjectTrustChanged?.(cwd, plan.trust);
+    if (plan.test && !mcpTestBlock(plan.test, body)) void testServer(plan.test);
+  }, [applyOverview, cwd, onProjectTrustChanged, testServer]);
+  const formBusy = useCallback((saving: boolean) => setBusy(saving ? "form-save" : null), []); // fork: mcp-form
+
   // The notice goes when the route lets the removal go.
   const undoToken = undo?.token;
   const undoExpiresInMs = undo?.expiresInMs;
@@ -787,6 +810,10 @@ export function McpConfig({
         setAddFailure(null);
       }}
       onAddSubmit={(request) => void submitAdd(request)}
+      onFormSaved={(body) => void formSaved(body)} // fork: mcp-form
+      onFormBusy={formBusy} // fork: mcp-form
+      onFormFailed={() => void refresh()} // fork: mcp-form
+      onFormTrustChanged={(status) => cwd && onProjectTrustChanged?.(cwd, status)} // fork: mcp-form
       onTest={(server) => void testServer(server)}
       onSignIn={(server) => void startSignIn(server)}
       onSignOut={(server) => void signOut(server)}
@@ -842,6 +869,10 @@ export function McpConfigView({
   onAddOpen = () => {},
   onAddDraftChange = () => {},
   onAddSubmit = () => {},
+  onFormSaved = () => {}, // fork: mcp-form
+  onFormBusy = () => {}, // fork: mcp-form
+  onFormFailed = () => {}, // fork: mcp-form
+  onFormTrustChanged = () => {}, // fork: mcp-form
   onSelect,
   onRefresh,
   onCodemodeChange,
@@ -888,6 +919,14 @@ export function McpConfigView({
   onAddOpen?: () => void;
   onAddDraftChange?: (draft: McpAddDraft) => void;
   onAddSubmit?: (request: McpAddActionRequest) => void;
+  /** A save from the form pane succeeded: the overview after it, as an Add's answer; the pane goes as for an Add. */
+  onFormSaved?: (body: McpSaveSuccessBody) => void; // fork: mcp-form
+  /** The form pane's save is on its way (true) or done (false); the panel's `busy` is `form-save` meanwhile. */
+  onFormBusy?: (busy: boolean) => void; // fork: mcp-form
+  /** A save from the form pane was refused or did not answer in time: the listing is reloaded, as after any refused change. */
+  onFormFailed?: () => void; // fork: mcp-form
+  /** The folder's trust as a form save's answer carries it, for the page. */
+  onFormTrustChanged?: (status: ProjectTrustStatus) => void; // fork: mcp-form
   onSelect: (key: string) => void;
   onRefresh: () => void;
   onCodemodeChange: (preference: McpCodemodePreference) => void;
@@ -1101,7 +1140,7 @@ export function McpConfigView({
         <ConfigDetail>
           <ConfigDetailStack className="is-fill">
             {!data || !context || !autoEnable || !emptyKey ? null : adding ? (
-              <McpAddServer
+              <McpAddPane // fork: mcp-form
                 data={data}
                 cwd={cwd}
                 draft={addDraft}
@@ -1111,6 +1150,10 @@ export function McpConfigView({
                 onDraftChange={onAddDraftChange}
                 onSubmit={onAddSubmit}
                 onTrustProject={onTrust}
+                onSaved={onFormSaved} // fork: mcp-form
+                onBusyChange={onFormBusy} // fork: mcp-form
+                onFailed={onFormFailed} // fork: mcp-form
+                onTrustChanged={onFormTrustChanged} // fork: mcp-form
               />
             ) : selected === MCP_CODEMODE_SELECTION ? (
               <McpCodemodeDetail

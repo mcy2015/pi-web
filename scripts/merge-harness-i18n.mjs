@@ -1,12 +1,18 @@
 #!/usr/bin/env node
-// Merges the harness layer's UI copy into the built-in locale packages.
+// Merges the fork's UI copy fragments into the built-in locale packages.
 //
 // The three UI tasks of a wave work in parallel, so they must not all edit
 // lib/i18n/messages/{en,zh-CN,zh-TW,ko,ru,ar}.ts. Each writes its strings to a fragment
-// lib/harness/i18n-<module>.json shaped { "<key>": { "en", "zh-CN", "zh-TW" } },
-// and this script (run by the main session at integration) inserts the missing
-// keys at the top of each package's message object. Existing keys are left
-// alone, so re-running is safe. `--check` only reports what is missing (exit 1).
+// shaped { "<key>": { "en", "zh-CN", "zh-TW" } }, and this script (run by the main
+// session at integration) inserts the missing keys at the top of each package's
+// message object. Existing keys are left alone, so re-running is safe. `--check`
+// only reports what is missing (exit 1).
+//
+// Two fragment directories, each with the prefix its keys must carry: the harness
+// layer's lib/harness/i18n-<module>.json (keys `harness.*`), and the fork's other
+// features' lib/i18n/fragments/<feature>.json, whose prefix is the file name in
+// camelCase followed by a dot (mcp-form.json → `mcpForm.*`), so a new feature
+// is a new file and no edit here.
 //
 // Package shapes (upstream v0.21.0, #1902): en.ts names its object
 // (`export const enMessages = {`, the keys are `MessageKey`'s and a missing
@@ -18,7 +24,11 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const fragmentsDir = join(root, "lib", "harness");
+/** Where fragments live, which of a directory's files are fragments, and the prefix every key in a file must start with (by the file's base name). */
+const fragmentSources = [
+  { dir: join(root, "lib", "harness"), filePattern: /^i18n-.*\.json$/, prefix: () => "harness." },
+  { dir: join(root, "lib", "i18n", "fragments"), filePattern: /^[^.].*\.json$/, prefix: (file) => `${file.replace(/\.json$/, "").replace(/-([a-z0-9])/g, (_, char) => char.toUpperCase())}.` },
+];
 const packages = {
   en: join(root, "lib", "i18n", "messages", "en.ts"),
   "zh-CN": join(root, "lib", "i18n", "messages", "zh-CN.ts"),
@@ -36,19 +46,22 @@ const anchors = [
 const required = ["en", "zh-CN", "zh-TW"];
 const check = process.argv.includes("--check");
 
-const fragments = readdirSync(fragmentsDir)
-  .filter((name) => /^i18n-.*\.json$/.test(name))
-  .sort();
+/** Every fragment, as its file name relative to the repo root and the prefix its keys must carry. */
+const fragments = fragmentSources
+  .flatMap(({ dir, filePattern, prefix }) => readdirSync(dir)
+    .filter((name) => filePattern.test(name))
+    .sort()
+    .map((name) => ({ file: join(dir, name), name: join(dir, name).slice(root.length + 1), prefix: prefix(name) })));
 if (fragments.length === 0) {
-  console.error("no lib/harness/i18n-*.json fragments found");
+  console.error("no fragments found: lib/harness/i18n-*.json or lib/i18n/fragments/*.json");
   process.exit(check ? 1 : 0);
 }
 
 const keys = new Map(); // key -> { en, zh-CN, zh-TW }
-for (const name of fragments) {
-  const data = JSON.parse(readFileSync(join(fragmentsDir, name), "utf8"));
+for (const { file, name, prefix } of fragments) {
+  const data = JSON.parse(readFileSync(file, "utf8"));
   for (const [key, value] of Object.entries(data)) {
-    if (!/^harness\./.test(key)) throw new Error(`${name}: key "${key}" must start with "harness."`);
+    if (!key.startsWith(prefix)) throw new Error(`${name}: key "${key}" must start with "${prefix}"`);
     for (const locale of required) {
       if (typeof value?.[locale] !== "string" || value[locale].length === 0) {
         throw new Error(`${name}: key "${key}" lacks a "${locale}" string`);

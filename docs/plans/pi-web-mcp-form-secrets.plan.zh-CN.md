@@ -1,6 +1,6 @@
 # pi-web Settings › MCP：表单式直接配置 + 密钥安全存储（设计方案）
 
-状态：**v2 定稿（2026-12-25；一轮独立审核后修订，四个待拍板点已由用户决定，见 §13）。实施进度：M1 后端地基、M2 保存路由（`POST /api/mcp { action: "save" }` + fork-local `/api/mcp/form` 的 undo / forget / stores）已完成（2026-12-25，各经一轮独立审核 APPROVE，全量测试绿；实施决定见 §6.1 末尾与 §8 末尾），M3 起未开工。**来源：会话 `01a2ab0a`（给 pi-web 接 Strata Hub MCP）暴露的问题。
+状态：**v2 定稿（2026-12-25；一轮独立审核后修订，四个待拍板点已由用户决定，见 §13）。实施进度：M1 后端地基、M2 保存路由（`POST /api/mcp { action: "save" }` + fork-local `/api/mcp/form` 的 undo / forget / stores）、M3 表单新增（`McpServerFormView` + helpers + client + `McpAddPane`，经一轮审核后跟进修复）已完成（2026-12-25；实施决定见 §6.1 末尾、§6.2 末尾与 §8 末尾），M4 起未开工。**来源：会话 `01a2ab0a`（给 pi-web 接 Strata Hub MCP）暴露的问题。
 范围：fork `mcy2015/pi-web` `personal/main`（HEAD `6e0f2d14`，pi 1.11.0）。本文只做设计；实施按 §10 拆分，每段独立验证。
 
 **v2 相对 v1 的修订（独立审核结论，已逐条核实）**
@@ -240,6 +240,14 @@ type ValueInput =
 7. **每一行 env / header / client secret**：`[名称] [值（密钥名用密码框）] [来源 ▾]`。来源说明只一句，放在区块标题下：「Keychain keeps the secret out of mcp.json; it is read on this Mac at each connection.」
 8. **预览**（与粘贴面板同一位置、同一原则）：将写入的命令行 / URL（**原样**，只隐藏密码框里输入的值——ADR 0006：不按形状遮罩，防止链接作者决定用户看不见什么）、env / header 名 + 来源、将存储的引用原文（不含密钥）、作用域与文件、说明（例如「此服务器可以保存到项目：不含字面密钥」；项目作用域 + 钥匙串引用时提示「只在创建它的 Mac / 账户上可用」）。**保存前不连接任何东西**；Add 成功后 Test 一次（沿用粘贴流程）。
 9. 按钮：Save / Cancel。保存请求**永不 abort**（与 Test 请求同一规则；15 s 只是客户端等待上限，超时后重新加载列表并提示「检查是否已保存」——`runAction` 那种「新请求掐掉旧请求」的语义不用在它身上，服务端照常完成写入，应答丢了也不该留下没人知道的孤儿）。
+
+- **M3 实施决定（2026-12-25，审核后）**：
+  - Cancel = 切回粘贴模式（表单内容保留）；保存不 abort，拒绝或超时后页面 `refresh()` 重载列表（与 `runAction` 的 `!result.ok` 同一做法），成功才关面板。
+  - 应答里的 `trustKept` / `trust` 交给页面：失败 notice 用 `role="alert"`，`trustKept` 时在它下面说「文件夹保持受信任」；失败应答的 `trust` 经 `onTrustChanged` 上交（成功的走 `formSaved`，不重复）。
+  - 钥匙串里的密钥切到明文来源或改成非密钥名后仍按密码处理（`carriedSecret`：密码框 + 预览遮罩），直到用户清空输入框（在粘贴来的密钥上敲一个字符不会把它变成明文）；改名离开 Authorization 时剥掉 scheme。
+  - 保存在途时字段区整体禁用（`<fieldset disabled>`）；改表单即清掉旧拒绝；Project + 字面密钥在本地阻止（照粘贴面板的 `secret` block）。
+  - 模式记忆在 `useState` 初始化器里读（不再闪一帧）；i18n 走片段 `lib/i18n/fragments/mcp-form.json`，脚本按文件名推前缀（`mcp-form.json` → `mcpForm.*`）。
+  - 浏览器冒烟（dev server 30142 + 临时 agent dir + Playwright，0 console 错误）后的两处收口：还没起名字的新行不显示问题文案（空的「Add header」行不是错误）；密码框带 placeholder「Secret」。已知未覆盖：Keychain 来源的真实保存（冒烟红线禁止）、URL 真正不可达的 Test 路径、Command 来源、OAuth 展开、Safari/真机。
 
 ### 6.3 编辑模式
 

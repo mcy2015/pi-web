@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
 import test, { mock } from "node:test";
 import { createJiti } from "jiti";
+
+// The add pane's layout modules are CSS (McpAddPane, McpServerForm, reached through McpConfig);
+// under node each answers its class names as themselves.
+registerHooks({
+  load(url, context, nextLoad) {
+    if (!url.endsWith(".module.css")) return nextLoad(url, context);
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: "export default new Proxy({}, { get: (_, key) => String(key) });",
+    };
+  },
+});
 
 const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
@@ -1459,4 +1473,22 @@ test("a project override is listed as the global server it changes, which offers
     load: { state: "loaded", data: overview({ files: [globalFile, projectFile], project: { cwd, trust: untrusted }, servers: [lint] }) },
   }));
   assert.doesNotMatch(untrustedRow, /Turn off in this project/);
+});
+
+// ---------------------------------------------------------------------------
+// The add pane's modes (fork: mcp-form)
+
+test("the add pane opens on the paste behind its [Paste | Form] switch, and the paste's box is still the one shown", () => {
+  const html = decode(view({ adding: true }));
+  // The switch first in the pane: Paste pressed, Form not.
+  const switchMarkup = html.match(/<div class="pane"><div class="segmented">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  assert.deepEqual(
+    [...switchMarkup.matchAll(/<button type="button" aria-pressed="([^"]*)" class="segment">([^<]*)<\/button>/g)].map((match) => [match[2], match[1]]),
+    [[messages["mcpForm.mode.paste"], "true"], [messages["mcpForm.mode.form"], "false"]],
+  );
+  // The paste pane under it, as before: its box, and not the form's.
+  assert.match(html, new RegExp(`<textarea id="mcp-add-source" aria-label="${messages["mcp.add.inputLabel"]}"`));
+  assert.doesNotMatch(html, new RegExp(`aria-label="${messages["mcpForm.field.url"]}"`));
+  // The panel's own title is still the only one, switch or not.
+  assert.equal(html.match(/class="config-detail-title">/g)?.length, 1);
 });
