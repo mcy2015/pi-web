@@ -25,6 +25,7 @@ const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { McpConfig, McpConfigView } = await jiti.import("./McpConfig.tsx");
+const { formEditedPlan } = await jiti.import("./mcp-server-form-helpers.ts");
 const { ConfigSidebarGroupSwitch } = await jiti.import("./SettingsUi.tsx");
 const { enLocale } = await jiti.import("@/lib/i18n/messages/en.ts");
 const source = await readFile(new URL("./McpConfig.tsx", import.meta.url), "utf8");
@@ -34,6 +35,7 @@ const apiTypesSource = await readFile(new URL("../lib/api-types.ts", import.meta
 
 const h = React.createElement;
 const messages = enLocale.messages;
+const m = (key, params = {}) => messages[key].replace(/\{(\w+)\}/g, (_, name) => params[name]);
 
 function render(element) {
   return renderToStaticMarkup(h(I18nProvider, null, element));
@@ -200,7 +202,8 @@ test("a stdio server's detail shows its masked command line, folder, env names a
   assert.doesNotMatch(shown, /Transport/);
   assert.match(markup, /<div class="config-detail-grid-label">Command<\/div><div class="config-detail-grid-value is-mono mcp-config-code">npx -y @acme\/lint-mcp --api-key=••••<\/div>/);
   assert.match(shown, /Working directory tools/);
-  assert.match(markup, /<code class="mcp-config-chip">NODE_ENV<\/code><code class="mcp-config-chip">LINT_TOKEN<\/code>/);
+  // One row per name (fork: mcp-form): each chip is followed by its source tag when the listing names one, none for a listing without sources.
+  assert.match(markup, /<span class="mcp-config-chips"><code class="mcp-config-chip">NODE_ENV<\/code><\/span><span class="mcp-config-chips"><code class="mcp-config-chip">LINT_TOKEN<\/code><\/span>/);
   // Names only: the values stay in the file.
   assert.doesNotMatch(shown, /Values are not shown here/);
   assert.match(shown, /Shell commands Runs a shell command on every connection: env LINT_TOKEN/);
@@ -1091,7 +1094,8 @@ test("an untested server offers Test in its header, beside Remove", () => {
   const { text: shown, button } = statusRow(html);
   assert.equal(button.label, "Test connection");
   assert.doesNotMatch(button.attributes, /disabled|aria-describedby/);
-  assert.match(decode(html), /<div class="config-detail-actions"><button type="button" class="config-button config-button-secondary config-button-small">Test connection<\/button><button[^>]*class="config-button config-button-danger/);
+  // Test, then Edit (fork: mcp-form, for an entry the form may open), then Remove.
+  assert.match(decode(html), new RegExp(`<div class="config-detail-actions"><button type="button" class="config-button config-button-secondary config-button-small">Test connection</button><button type="button" class="config-button config-button-secondary config-button-small">${messages["mcpForm.edit.button"]}</button><button[^>]*class="config-button config-button-danger`));
   assert.equal(shown, "Not tested yet.");
   assert.equal(statusRow(html).label, "On");
   // A server that runs a shell command on every connection is labelled: its tests run one at a time.
@@ -1491,4 +1495,440 @@ test("the add pane opens on the paste behind its [Paste | Form] switch, and the 
   assert.doesNotMatch(html, new RegExp(`aria-label="${messages["mcpForm.field.url"]}"`));
   // The panel's own title is still the only one, switch or not.
   assert.equal(html.match(/class="config-detail-title">/g)?.length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// An edit of a stored server, and what the detail says about a value's source (fork: mcp-form, M4)
+
+/** The value markup of the detail grid row whose label is `label`. */
+function detailRow(html, label) {
+  const value = decode(html).match(new RegExp(`<div class="config-detail-grid-label">${label}</div><div class="config-detail-grid-value[^"]*">([\\s\\S]*?)</div>`))?.[1];
+  assert.ok(value, `the detail pane has a ${label} row`);
+  return value;
+}
+
+/**
+ * The selected server's header controls — Test, Edit, Remove and the switch — each as whether it is
+ * disabled; Edit is null where the header has none.
+ */
+function headerControls(html) {
+  const actions = decode(html).match(/<div class="config-detail-actions">([\s\S]*?)<\/div><\/div>/)?.[1];
+  assert.ok(actions, "the detail header holds the controls");
+  const tag = (pattern, what) => {
+    const found = actions.match(pattern);
+    assert.ok(found, `${what} is in the header`);
+    return found[0];
+  };
+  const disabled = (opening) => / disabled=""/.test(opening);
+  const edit = actions.match(/<button[^>]*>Edit<\/button>/)?.[0] ?? null;
+  return {
+    test: disabled(tag(/<button[^>]*>Test connection<\/button>/, "Test")),
+    edit: edit === null ? null : disabled(edit),
+    remove: disabled(tag(/<button[^>]*class="config-button config-button-danger[^"]*"[^>]*>Remove<\/button>/, "Remove")),
+    toggle: disabled(tag(/<button type="button" role="switch"[^>]*>/, "the switch")),
+  };
+}
+
+/** The view with `s` selected and nothing else listed; in a trusted project when `s` is the project's, else globally. */
+function detailOf(s, props = {}) {
+  const inProject = s.scope === "project";
+  return view({
+    ...(inProject ? { cwd: "/Users/me/repo" } : {}),
+    selected: mcpServerKey(s),
+    load: {
+      state: "loaded",
+      data: overview(inProject
+        ? { files: [globalFile, projectFile], project: { cwd: "/Users/me/repo", trust: trusted }, servers: [s] }
+        : { servers: [s] }),
+    },
+    ...props,
+  });
+}
+
+const UNDO_BUTTON = '<button type="button" class="config-button config-button-secondary config-button-small">Undo</button>';
+const FORGET_BUTTON = '<button type="button" class="config-button config-button-secondary config-button-small">Forget</button>';
+
+/** The notices above the list, as markup: everything in the panel's notices box, right before the split view. */
+function noticesOf(html) {
+  const notices = decode(html).match(/<div class="mcp-config-notices">([\s\S]*?)<\/div><div class="config-split-view">/)?.[1];
+  assert.ok(notices !== undefined, "the notices sit in one box right before the split view");
+  return notices;
+}
+
+test("Edit is offered for a stored server only where `mcpFormEditBlock()` has no reason, and waits like every control; Test, Remove and the switch stay as they were", () => {
+  // Offered for a validated, connectable entry the panel may write: between Test and Remove.
+  assert.deepEqual(headerControls(testView()), { test: false, edit: false, remove: false, toggle: false });
+  // -builtin:mcp leaves the files writable, so the form opens as well.
+  assert.deepEqual(headerControls(testView({}, { data: { mcp: { available: false, reason: "builtin-disabled", error: "x", settingsPath: "/s.json" } } })), { test: false, edit: false, remove: false, toggle: false });
+  // While a change or a load is on its way every control waits, Edit included.
+  assert.equal(headerControls(testView({}, { view: { busy: "switch:global\0docs" } })).edit, true);
+  assert.equal(headerControls(testView({}, { view: { refreshing: true } })).edit, true);
+  assert.equal(headerControls(testView({}, { view: { codemodeSave: { saving: true, error: null } } })).edit, true);
+
+  // The five reasons, in `mcpFormEditBlock()`'s order. The first three are the scope's write block.
+  const untrusted = { requiresTrust: true, trusted: false, decision: null, inherited: false };
+  const projectEntry = { scope: "project", sourcePath: projectFile.path, transport: "stdio", url: undefined, command: "node" };
+  const inProject = (entry, project, overrides = {}) => testView({ ...projectEntry, ...overrides }, { data: { files: [globalFile, projectFile], project }, view: { cwd: "/Users/me/repo" } });
+  const cases = [
+    // MCP off: everything waits, as before.
+    ["write-block: mcp-off", testView({}, { data: { mcp: { available: false, reason: "operator-disabled", error: "x" } } }), { test: true, remove: true, toggle: true }],
+    // An untrusted project, and an unreadable trust store.
+    ["write-block: project-untrusted", inProject(projectEntry, { cwd: "/Users/me/repo", trust: untrusted }), { test: true, remove: true, toggle: true }],
+    ["write-block: trust-unreadable", inProject(projectEntry, { cwd: "/Users/me/repo", trustError: "locked" }), { test: true, remove: true, toggle: true }],
+    // A refused entry never connects, so there is nothing to open; it can still be removed.
+    ["invalid", testView({ invalidError: "legacy SSE" }), { test: true, remove: false, toggle: false }],
+    // A project override is the global entry's to change.
+    ["override", inProject(projectEntry, { cwd: "/Users/me/repo", trust: trusted }, { override: { keys: ["enabled"] } }), { test: false, remove: false, toggle: false }],
+    // An entry that is not an object has no fields to edit; Remove still works, the switch never did.
+    ["not-object", testView({ notAnObject: true, invalidError: 'server "docs" must be an object' }), { test: true, remove: false, toggle: true }],
+    // Unchecked by the validator: the form has no checked entry to open.
+    ["unchecked", testView({ validated: false }), { test: true, remove: false, toggle: false }],
+  ];
+  for (const [reason, html, waits] of cases) {
+    const { edit, test, remove, toggle } = headerControls(html);
+    assert.equal(edit, null, `${reason}: no Edit`);
+    assert.deepEqual({ test, remove, toggle }, waits, `${reason}: Test, Remove and the switch as they were`);
+  }
+});
+
+test("while a stored server is edited, the form pane stands in its detail's place under the entry's name, with neither the Add title nor the mode switch", () => {
+  const html = view({ selected: "global\0github", editing: httpServer });
+  const markup = decode(html);
+  assert.match(markup, /<div class="config-detail-title">Edit github<\/div>/);
+  // The one title of the pane: the form's own Add title is left out, and so is the [Paste | Form] switch.
+  assert.equal((markup.match(/class="config-detail-title">/g) ?? []).length, 1);
+  assert.ok(!markup.includes(`<div class="config-detail-title">${messages["mcp.add.title"]}</div>`));
+  // No [Paste | Form] switch: neither of its buttons; the one segmented control is the form's own server type.
+  assert.doesNotMatch(markup, new RegExp(`>${messages["mcpForm.mode.paste"]}</button>`));
+  assert.doesNotMatch(markup, new RegExp(`>${messages["mcpForm.mode.form"]}</button>`));
+  assert.equal((markup.match(/class="segmented"/g) ?? []).length, 1);
+  assert.ok(markup.includes(`<div role="group" aria-label="${messages["mcpForm.transport"]}" class="segmented">`), markup);
+  // The form, not the paste: opened on the stored entry, its name and URL as listed.
+  assert.match(markup, new RegExp(`<input[^>]*aria-label="${messages["config.name"]}"[^>]*value="github"`));
+  assert.match(markup, new RegExp(`<input[^>]*aria-label="${messages["mcpForm.field.url"]}"[^>]*value="https://api\\.example\\.com/mcp"`));
+  assert.doesNotMatch(markup, /id="mcp-add-source"/);
+  // The detail's place: the entry's row stays selected, the sidebar's Add action is not the active one.
+  assert.match(row(html, "github"), /aria-current="page"/);
+  assert.doesNotMatch(markup, /class="config-list-action-button" aria-current="page"/);
+  // An edit opened while the add pane stood: the edit wins, as the container never leaves both open.
+  const both = decode(view({ adding: true, editing: httpServer }));
+  assert.match(both, /<div class="config-detail-title">Edit github<\/div>/);
+  assert.doesNotMatch(both, /id="mcp-add-source"/);
+  // Without an entry to edit, the pane is not shown.
+  assert.doesNotMatch(view({ selected: "global\0github" }), /Edit github/);
+});
+
+test("`formEditedPlan()` says what the panel does after an edit's save: the row under its new name, one Test only when what a connection uses may have changed — in the listing, in the request, or by a keychain item written — the edit's own undo, and the items nothing reads now", () => {
+  const path = globalFile.path;
+  const body = (saved, servers, extra = {}) => ({ ...overview({ servers }), saved, ...extra });
+  const before = server({ transport: "http", url: "https://old.example/mcp" });
+  const unchanged = { valuesChanged: false };
+
+  // The URL changed: the saved entry, as the answer lists it, is tested once.
+  const readdressed = server({ transport: "http", url: "https://new.example/mcp" });
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "github", path }, [readdressed]), before, null, unchanged), {
+    key: "global\0github", test: readdressed, undo: undefined, orphans: [],
+  });
+  // Only the description, a switch, the exposure or the name: nothing a connection uses, so no Test.
+  for (const changed of [{ description: "Docs" }, { enabled: false }, { exposure: "direct" }]) {
+    const saved = server({ transport: "http", url: "https://old.example/mcp", ...changed });
+    assert.deepEqual(formEditedPlan(body({ scope: "global", name: "github", path }, [saved]), before, null, unchanged), {
+      key: "global\0github", test: undefined, undo: undefined, orphans: [],
+    });
+  }
+  // The request set a value a connection uses — a rotation, or a replacement from the same source — which the listing shows as no change: the pane's signal (`valuesChanged`) asks for the Test.
+  const same = server({ transport: "http", url: "https://old.example/mcp" });
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "github", path }, [same]), before, null, { valuesChanged: true }), {
+    key: "global\0github", test: same, undo: undefined, orphans: [],
+  });
+  // A keychain item written in the same request counts the same, whatever the request said: the item it names is read at the connection.
+  const item = { service: "pi-web.mcp.github.7f3a2c", account: "headers.Authorization" };
+  assert.equal(formEditedPlan(body({ scope: "global", name: "github", path }, [same], { storedSecrets: [item] }), before, null, unchanged).test, same);
+  assert.equal(formEditedPlan(body({ scope: "global", name: "github", path }, [same], { storedSecrets: [] }), before, null, unchanged).test, undefined);
+  // A rename: the row under the new name, and no Test for the name alone.
+  const renamed = server({ name: "gh", transport: "http", url: "https://old.example/mcp" });
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "gh", path, previous: { name: "github" } }, [renamed]), before, null, unchanged), {
+    key: "global\0gh", test: undefined, undo: undefined, orphans: [],
+  });
+  // Renamed and re-addressed, with the old name still listed: the Test is of the entry under the new name.
+  const renamedAndMoved = server({ name: "gh", transport: "http", url: "https://new.example/mcp" });
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "gh", path, previous: { name: "github" } }, [before, renamedAndMoved]), before, null, unchanged), {
+    key: "global\0gh", test: renamedAndMoved, undo: undefined, orphans: [],
+  });
+  // A Test the route would refuse is not asked for, though the URL changed or the request set a value.
+  const passworded = server({ transport: "http", url: "https://new.example/mcp", webPasswordField: { kind: "header", name: "Authorization" } });
+  assert.equal(formEditedPlan(body({ scope: "global", name: "github", path }, [passworded]), before, null, unchanged).test, undefined);
+  assert.equal(formEditedPlan(body({ scope: "global", name: "github", path }, [passworded]), before, null, { valuesChanged: true }).test, undefined);
+  const mcpOff = body({ scope: "global", name: "github", path }, [readdressed], { mcp: { available: false, reason: "operator-disabled", error: "x" } });
+  assert.equal(formEditedPlan(mcpOff, before, null, unchanged).test, undefined);
+  assert.equal(formEditedPlan(mcpOff, before, null, { valuesChanged: true }).test, undefined);
+  // The saved entry not in the answer's listing: nothing to Test, whatever the request says.
+  assert.equal(formEditedPlan(body({ scope: "global", name: "github", path }, [], { storedSecrets: [item] }), before, null, { valuesChanged: true }).test, undefined);
+
+  // The edit's undo, while the route holds the replaced entry: the four fields of the notice, never the kind.
+  const undo = { kind: "edit", token: "tok", scope: "global", name: "github", path, expiresInMs: 60_000 };
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "github", path }, [readdressed], { undo }), before, null, unchanged).undo,
+    { token: "tok", name: "github", path, expiresInMs: 60_000 });
+  // A removal's handle is not the edit's undo; no undo at all is none.
+  assert.equal(formEditedPlan(body({ scope: "global", name: "github", path }, [readdressed], { undo: { ...undo, kind: undefined } }), before, null, unchanged).undo, undefined);
+  assert.equal(formEditedPlan(body({ scope: "global", name: "github", path }, [readdressed]), before, null, unchanged).undo, undefined);
+
+  // The keychain items the entry read before and nothing reads after, each once, in the order read; only Pi Web's own.
+  const A = { service: "pi-web.mcp.github.7f3a2c", account: "headers.Authorization" };
+  const B = { service: "pi-web.mcp.github.a1b2c3", account: "headers.X-Api-Key" };
+  const readBefore = server({
+    ...httpServer,
+    headerNames: ["Authorization", "X-Api-Key", "X-Old", "X-Own"],
+    secretSources: [
+      { kind: "header", name: "Authorization", source: "keychain", ...A, scheme: "Bearer" },
+      { kind: "header", name: "X-Api-Key", source: "keychain", ...B },
+      { kind: "header", name: "X-Old", source: "keychain", service: "pi-web.mcp.github.deadbe" },
+      { kind: "header", name: "X-Own", source: "keychain-custom", service: "pi-strata-hub-key", account: "henry" },
+    ],
+  });
+  // A is still read (by another field), B is not: B alone is orphaned.
+  const stillReadsA = server({
+    ...httpServer,
+    headerNames: ["X-Api-Key", "X-Own"],
+    secretSources: [
+      { kind: "header", name: "X-Api-Key", source: "keychain", ...A },
+      { kind: "header", name: "X-Own", source: "keychain-custom", service: "pi-strata-hub-key", account: "henry" },
+    ],
+  });
+  const edited = body({ scope: "global", name: "github", path }, [stillReadsA]);
+  assert.deepEqual(formEditedPlan(edited, readBefore, null, unchanged).orphans, [B]);
+  // Both dropped: each once, in the order the entry read them.
+  const allLiteral = server({ ...httpServer, headerNames: ["Authorization", "X-Api-Key"], secretSources: [
+    { kind: "header", name: "Authorization", source: "literal" },
+    { kind: "header", name: "X-Api-Key", source: "literal" },
+  ] });
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "github", path }, [allLiteral]), readBefore, null, unchanged).orphans, [A, B]);
+  // An item a second field reads too is one item; one without both names, or not Pi Web's, is never listed.
+  const twice = { ...readBefore, secretSources: [...readBefore.secretSources, { kind: "header", name: "X-Old", source: "keychain", service: "pi-web.mcp.github.deadbe" }] };
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "github", path }, [allLiteral]), twice, null, unchanged).orphans, [A, B]);
+  // The saved entry not in the answer's listing: everything it read is orphaned; nothing read before, nothing orphaned.
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "github", path }, []), readBefore, null, unchanged).orphans, [A, B]);
+  assert.deepEqual(formEditedPlan(body({ scope: "global", name: "github", path }, [readdressed]), server({ transport: "http", url: "https://old.example/mcp" }), null, unchanged).orphans, []);
+  // The request's signal and the written items change the Test alone: the undo and the orphans are the listing's.
+  const keyed = body({ scope: "global", name: "github", path }, [allLiteral], { undo, storedSecrets: [item] });
+  assert.deepEqual(formEditedPlan(keyed, twice, null, { valuesChanged: true }), {
+    key: "global\0github", test: allLiteral, undo: { token: "tok", name: "github", path, expiresInMs: 60_000 }, orphans: [A, B],
+  });
+});
+
+test("each env or header name in the detail is followed by where its value comes from, as the listing says: the keychain item by name, an unset host variable as a warning", () => {
+  const service = "pi-web.mcp.lint.9e8d7c";
+  const lint = server({
+    ...stdioServer,
+    envNames: ["NODE_ENV", "LINT_TOKEN", "API_KEY", "UNLISTED"],
+    secretSources: [
+      { kind: "env", name: "NODE_ENV", source: "literal" },
+      { kind: "env", name: "LINT_TOKEN", source: "keychain", service, account: "env.LINT_TOKEN" },
+      { kind: "env", name: "API_KEY", source: "env" },
+    ],
+    variableReferences: [{ kind: "env", name: "API_KEY", variables: ["API_KEY"] }],
+    hostUnsetVariables: ["API_KEY"],
+  });
+  // One row per name: the chip, then its tag; a name the listing names no source for keeps its chip alone.
+  assert.equal(detailRow(detailOf(lint), messages["mcp.detail.env"]),
+    '<span class="mcp-config-lines">'
+    + `<span class="mcp-config-chips"><code class="mcp-config-chip">NODE_ENV</code><span class="mcp-config-line is-dim">${messages["mcpForm.tag.literal"]}</span></span>`
+    + `<span class="mcp-config-chips"><code class="mcp-config-chip">LINT_TOKEN</code><span class="mcp-config-line is-dim">${m("mcpForm.tag.keychain", { service, account: "env.LINT_TOKEN" })}</span></span>`
+    + `<span class="mcp-config-chips"><code class="mcp-config-chip">API_KEY</code><span class="mcp-config-line is-warning">${m("mcpForm.tag.variableUnset", { variable: "API_KEY" })}</span></span>`
+    + '<span class="mcp-config-chips"><code class="mcp-config-chip">UNLISTED</code></span>'
+    + '</span>');
+
+  const github = server({
+    ...httpServer,
+    headerNames: ["Authorization", "X-Api-Key", "X-Plain"],
+    variableReferences: [],
+    secretSources: [
+      { kind: "header", name: "Authorization", source: "keychain", service: "pi-web.mcp.github.7f3a2c", account: "headers.Authorization", scheme: "Bearer" },
+      { kind: "header", name: "X-Api-Key", source: "keychain-custom" },
+      { kind: "header", name: "X-Plain", source: "literal" },
+    ],
+  });
+  assert.equal(detailRow(detailOf(github), messages["mcp.detail.headers"]),
+    '<span class="mcp-config-lines">'
+    + `<span class="mcp-config-chips"><code class="mcp-config-chip">Authorization</code><span class="mcp-config-line is-dim">${m("mcpForm.tag.keychain", { service: "pi-web.mcp.github.7f3a2c", account: "headers.Authorization" })}</span></span>`
+    + `<span class="mcp-config-chips"><code class="mcp-config-chip">X-Api-Key</code><span class="mcp-config-line is-dim">${messages["mcpForm.tag.keychainCustom"]}</span></span>`
+    + `<span class="mcp-config-chips"><code class="mcp-config-chip">X-Plain</code><span class="mcp-config-line is-dim">${messages["mcpForm.tag.literal"]}</span></span>`
+    + '</span>');
+
+  // A project entry learns nothing of the host: the same listing gives the plain tag, never the warning.
+  const project = detailRow(detailOf({ ...lint, scope: "project", sourcePath: projectFile.path }), messages["mcp.detail.env"]);
+  assert.ok(project.includes(`<code class="mcp-config-chip">API_KEY</code><span class="mcp-config-line is-dim">${m("mcpForm.tag.env", { variable: "API_KEY" })}</span>`), project);
+  assert.ok(!project.includes(messages["mcpForm.tag.variableUnset"]), project);
+  // Another variable unset does not make this one a warning.
+  const otherUnset = detailRow(detailOf({ ...lint, hostUnsetVariables: ["OTHER"] }), messages["mcp.detail.env"]);
+  assert.ok(otherUnset.includes(`<code class="mcp-config-chip">API_KEY</code><span class="mcp-config-line is-dim">${m("mcpForm.tag.env", { variable: "API_KEY" })}</span>`), otherUnset);
+  // No source listed at all: the chips alone, as before.
+  assert.equal(detailRow(detailOf(stdioServer), messages["mcp.detail.env"]),
+    '<span class="mcp-config-lines"><span class="mcp-config-chips"><code class="mcp-config-chip">NODE_ENV</code></span><span class="mcp-config-chips"><code class="mcp-config-chip">LINT_TOKEN</code></span></span>');
+});
+
+test("a global entry whose every shell command reads a Pi Web keychain item states the items in place of the generic warning, the chips and the serial-test line staying; any other entry keeps the warning", () => {
+  const managed = { kind: "env", name: "LINT_TOKEN", source: "keychain", service: "pi-web.mcp.lint.9e8d7c", account: "env.LINT_TOKEN" };
+  const chips = '<span class="mcp-config-chips"><code class="mcp-config-chip">env LINT_TOKEN</code></span>';
+  const warning = `<span class="mcp-config-line is-warning">${messages["mcp.server.commandFields"]}</span>`;
+  const fact = (items) => `<span class="mcp-config-line">${m("mcpForm.detail.keychainFact", { items })}</span>`;
+  const shellRow = (s) => detailRow(detailOf(s), messages["mcp.detail.shellCommands"]);
+
+  // Global and all managed: the fact, then the chips as before; the generic warning is gone.
+  const all = shellRow(server({ ...stdioServer, secretSources: [managed] }));
+  assert.equal(all, `<span class="mcp-config-lines">${fact("pi-web.mcp.lint.9e8d7c › env.LINT_TOKEN")}${chips}</span>`);
+  // The Status row's line about tests waiting is not the warning, and stays.
+  assert.match(statusRow(detailOf(server({ ...stdioServer, secretSources: [managed] }))).text, /It runs a shell command, so its test waits for other such tests\./);
+
+  // Several commands, one item read by two of them: each item once, in `commandFields` order.
+  const second = { kind: "env", name: "API_KEY", source: "keychain", service: "pi-web.mcp.lint.1f2e3d", account: "env.API_KEY" };
+  const several = server({
+    ...stdioServer,
+    envNames: ["NODE_ENV", "LINT_TOKEN", "API_KEY"],
+    commandFields: [{ kind: "env", name: "LINT_TOKEN" }, { kind: "env", name: "API_KEY" }, { kind: "env", name: "NODE_ENV" }],
+    secretSources: [second, managed, { kind: "env", name: "NODE_ENV", source: "keychain", service: "pi-web.mcp.lint.9e8d7c", account: "env.LINT_TOKEN" }],
+  });
+  const severalChips = '<span class="mcp-config-chips"><code class="mcp-config-chip">env LINT_TOKEN</code><code class="mcp-config-chip">env API_KEY</code><code class="mcp-config-chip">env NODE_ENV</code></span>';
+  assert.equal(shellRow(several), `<span class="mcp-config-lines">${fact("pi-web.mcp.lint.9e8d7c › env.LINT_TOKEN, pi-web.mcp.lint.1f2e3d › env.API_KEY")}${severalChips}</span>`);
+
+  // A project entry keeps the warning, managed or not.
+  const project = shellRow(server({ ...stdioServer, scope: "project", sourcePath: projectFile.path, secretSources: [managed] }));
+  assert.equal(project, `<span class="mcp-config-lines">${warning}${chips}</span>`);
+  // Global, but one command is something else: the user's own keychain command, any shell command,
+  // a reference without both names, or no source listed.
+  const others = [
+    [{ ...managed, source: "keychain-custom", service: "pi-strata-hub-key", account: "henry" }],
+    [{ ...managed, source: "command" }],
+    [{ kind: "env", name: "LINT_TOKEN", source: "keychain" }],
+    [],
+  ];
+  for (const secretSources of others) {
+    assert.equal(shellRow(server({ ...stdioServer, secretSources })), `<span class="mcp-config-lines">${warning}${chips}</span>`, JSON.stringify(secretSources));
+  }
+  // One of several not managed.
+  const mixed = server({ ...stdioServer, envNames: ["NODE_ENV", "LINT_TOKEN", "T"], commandFields: [{ kind: "env", name: "LINT_TOKEN" }, { kind: "env", name: "T" }], secretSources: [managed, { kind: "env", name: "T", source: "command" }] });
+  assert.match(shellRow(mixed), new RegExp(`^<span class="mcp-config-lines">${warning.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<span class="mcp-config-chips"><code class="mcp-config-chip">env LINT_TOKEN</code><code class="mcp-config-chip">env T</code></span></span>$`));
+});
+
+test("a test that could not read a keychain item names the items the entry reads, once each, after the test's error; no other error, no session's report and an entry without managed items names none", () => {
+  const A = { service: "pi-web.mcp.github.7f3a2c", account: "headers.Authorization" };
+  const B = { service: "pi-web.mcp.github.a1b2c3", account: "headers.X-Api-Key" };
+  const entry = {
+    headerNames: ["Authorization", "X-Api-Key"],
+    commandFields: [{ kind: "header", name: "Authorization" }, { kind: "header", name: "X-Api-Key" }],
+    secretSources: [
+      { kind: "header", name: "Authorization", source: "keychain", ...A, scheme: "Bearer" },
+      { kind: "header", name: "X-Api-Key", source: "keychain", ...B },
+    ],
+  };
+  const unresolved = (account, service) => `<span class="mcp-config-line is-warning">${m("mcpForm.detail.keychainUnresolved", { service, account })}</span>`;
+  const error = "Failed to resolve headers.Authorization from shell command: •••";
+  // The SDK's own words for a failed `!command`: once per managed item, after the Error line and before the rest.
+  const { value } = statusRow(testView({ ...entry, status: testedStatus("failed", { error }) }));
+  const lines = [unresolved("headers.Authorization", A.service), unresolved("headers.X-Api-Key", B.service)];
+  assert.ok(value.includes(lines.join("")), value);
+  assert.ok(value.indexOf("Error:") < value.indexOf(lines[0]), value);
+  assert.ok(value.indexOf(lines[1]) < value.indexOf("It runs a shell command, so its test waits"), value);
+  assert.equal((value.match(/mcp-config-line is-warning">Pi Web could not read/g) ?? []).length, 2);
+
+  // Any other error: nothing.
+  for (const other of ["Connection refused", "Failed to resolve headers.Authorization from environment variable: X", "from shell command", "Failed to resolve"]) {
+    assert.doesNotMatch(statusRow(testView({ ...entry, status: testedStatus("failed", { error: other }) })).value, /Pi Web could not read/, other);
+  }
+  // A session's report is not a test's, and no error is nothing to explain.
+  assert.doesNotMatch(statusRow(testView({ ...entry, status: sessionStatus("failed", { error }) })).value, /Pi Web could not read/);
+  assert.doesNotMatch(statusRow(testView({ ...entry, status: testedStatus("connected") })).value, /Pi Web could not read/);
+  // An entry with no Pi Web item of its own has nothing to name.
+  assert.doesNotMatch(statusRow(testView({
+    ...entry,
+    secretSources: [{ kind: "header", name: "Authorization", source: "keychain-custom", service: "pi-strata-hub-key", account: "henry" }],
+    status: testedStatus("failed", { error }),
+  })).value, /Pi Web could not read/);
+});
+
+test("an edit's undo and the keychain items kept after a removal or an edit are said above the list, each with its button; nothing without them, and both wait while the panel is busy", () => {
+  const item = { service: "pi-web.mcp.github.7f3a2c", account: "headers.Authorization" };
+  const editUndoNotice = { token: "tok", name: "github", path: globalFile.path, expiresInMs: 60_000, undoing: false };
+  // Neither: the box is empty.
+  assert.equal(noticesOf(view()), "");
+  assert.equal(noticesOf(view({ editUndoNotice: null, keptSecrets: [] })), "");
+  assert.equal(noticesOf(view({ editUndoNotice: null, keptSecrets: [{ ...item, origin: "removed", state: "forgotten" }] })), "", "every item forgotten is no notice");
+
+  // The edit's undo: a status banner naming the saved entry and its path as the panel shows it, with Undo.
+  assert.equal(noticesOf(view({ editUndoNotice })),
+    `<div role="status" class="config-notice has-action"><span class="config-notice-text">${m("mcpForm.notice.edited", { name: "github", path: "~/.pi/agent/mcp.json" })}</span>${UNDO_BUTTON}</div>`);
+  // Undoing: the button says so, disabled; after the route's `undo-unavailable`, it is gone.
+  assert.match(noticesOf(view({ editUndoNotice: { ...editUndoNotice, undoing: true } })), /<button type="button" disabled="" class="[^"]*">Undoing…<\/button>/);
+  const gone = noticesOf(view({ editUndoNotice: { ...editUndoNotice, error: m("mcp.reason.undo-unavailable"), unavailable: true } }));
+  assert.match(gone, /^<div role="status" class="config-notice">/);
+  assert.doesNotMatch(gone, /<button/);
+
+  // Kept items: the title, one sentence per origin, and a Forget per item still kept.
+  const removed = noticesOf(view({ keptSecrets: [{ ...item, origin: "removed", state: "kept" }] }));
+  assert.equal(removed,
+    '<div role="status" class="config-notice"><span class="mcp-config-lines">'
+    + `<span class="mcp-config-line">${messages["mcpForm.notice.keptTitle"]}</span>`
+    + `<span class="mcp-config-line is-dim">${messages["mcpForm.notice.keptAfterRemove"]}</span>`
+    + `<span class="mcp-config-chips"><code class="mcp-config-chip">${item.service} › ${item.account}</code>${FORGET_BUTTON}</span>`
+    + '</span></div>');
+  const editedItem = { service: "pi-web.mcp.github.a1b2c3", account: "headers.X-Api-Key" };
+  const both = noticesOf(view({ keptSecrets: [{ ...editedItem, origin: "edited", state: "kept" }, { ...item, origin: "removed", state: "kept" }] }));
+  assert.ok(both.includes(messages["mcpForm.notice.keptAfterEdit"]));
+  assert.ok(both.includes(messages["mcpForm.notice.keptAfterRemove"]));
+  assert.equal((both.match(/Forget<\/button>/g) ?? []).length, 2);
+
+  // In the box, after a removal's own notice and before the Added notice.
+  const all = decode(view({
+    editUndoNotice,
+    keptSecrets: [{ ...item, origin: "removed", state: "kept" }],
+    undo: { token: "t", scope: "global", name: "lint", path: globalFile.path, expiresInMs: 60_000, undoing: false },
+    added: { scope: "global", name: "github", path: globalFile.path, key: "global\0github" },
+  }));
+  const order = [
+    m("mcp.removed", { name: "lint", path: "~/.pi/agent/mcp.json" }),
+    m("mcpForm.notice.edited", { name: "github", path: "~/.pi/agent/mcp.json" }),
+    messages["mcpForm.notice.keptTitle"],
+    m("mcp.add.added", { name: "github", path: "~/.pi/agent/mcp.json" }),
+  ].map((sentence) => all.indexOf(sentence));
+  assert.ok(order.every((index) => index >= 0), all);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+
+  // While anything is on its way, Undo and Forget wait too.
+  const busy = noticesOf(view({ editUndoNotice, keptSecrets: [{ ...item, origin: "removed", state: "kept" }], busy: "form-save" }));
+  assert.match(busy, /<button type="button" disabled="" class="[^"]*">Undo<\/button>/);
+  assert.match(busy, /<button type="button" disabled="" class="[^"]*">Forget<\/button>/);
+});
+
+test("a removal that worked keeps the entry's keychain items in the notice list for Undo to restore their reference, under the entry's key, and an undo that worked drops that entry's alone; an edit's undo drops the edit's items", () => {
+  const callback = (name, next) => {
+    const body = source.slice(source.indexOf(`const ${name} = useCallback(`), source.indexOf(`const ${next} = useCallback(`));
+    assert.ok(body.startsWith(`const ${name} = useCallback(`), `${name} is a callback of the container`);
+    return body;
+  };
+  const removeServer = callback("removeServer", "undoRemoval");
+  const success = removeServer.slice(removeServer.indexOf("const removed = result.data.undo;"));
+  assert.ok(success.includes("addKeptSecrets"), "the success path of removeServer keeps the entry's items");
+  assert.match(success, /const orphans = mcpFormOrphanedSecrets\(server, undefined\); \/\/ fork: mcp-form/);
+  // The entry's key (`mcpServerKey(server)` above): an undo of another removal leaves them.
+  assert.match(removeServer, /const key = mcpServerKey\(server\);/);
+  assert.match(success, /if \(orphans\.length > 0\) addKeptSecrets\(orphans, "removed", key\); \/\/ fork: mcp-form/);
+  // The refusal returned before: nothing is kept for an entry that stays.
+  const refusal = removeServer.slice(0, removeServer.indexOf("const removed = result.data.undo;"));
+  assert.ok(!refusal.includes("addKeptSecrets"));
+  // An undo that worked: the entry reads its items again, so what its removal kept is no one's to forget — the entry the route named, not every removed one.
+  const undoRemoval = callback("undoRemoval", "signOut");
+  assert.match(undoRemoval, /if \(result\.ok\) \{ \/\/ fork: mcp-form\n\s*\/\/ \(fork: mcp-form\) The entry is back[^\n]*\n\s*setEditing\(null\);\n\s*const restoredKey = result\.data\.restored \? mcpServerKey\(result\.data\.restored\) : undefined;\n\s*clearKeptSecrets\("removed", restoredKey\);/);
+  // The row the undo put back is still the one selected, as before: the same key, read off the same answer.
+  assert.match(undoRemoval, /\(data\) => \(data\.restored \? mcpServerKey\(data\.restored\) : undefined\),\n\s*\);/);
+  // An edit's undo that worked: the entry put back reads the items the edit left behind, so the `edited` notice goes, with the listing reloaded as any change.
+  assert.match(source, /const editUndo = useMcpEditUndo\(\{ onUndone: \(\) => \{ clearKeptSecrets\("edited"\); void refresh\(\); \} \}\); \/\/ fork: mcp-form/);
+  // The edit's save hands the pane's signal (a value set in the request, a rotation included) to the plan, and the view hands the pane's three arguments through.
+  const formEdited = callback("formEdited", "formFailed");
+  assert.match(formEdited, /const plan = formEditedPlan\(body, previous, cwd, \{ valuesChanged \}\);/);
+  assert.match(formEdited, /const formEdited = useCallback\(\(body: McpSaveSuccessBody, previous: McpServerInfo, valuesChanged: boolean\) => \{/);
+  assert.match(source, /onFormEdited\?: \(body: McpSaveSuccessBody, previous: McpServerInfo, valuesChanged: boolean\) => void;/);
+  assert.match(source, /onEdited=\{onFormEdited\}/);
+  // The plan itself lives with the form's pure helpers, not in the upstream file.
+  assert.ok(!source.includes("function formEditedPlan("));
+  assert.match(source, /import \{ formEditedPlan, mcpFormEditBlock, mcpFormFailureClosesEditor, mcpFormOrphanedSecrets, mcpFormSavedPlan, type McpFormFailure \} from "\.\/mcp-server-form-helpers"; \/\/ fork: mcp-form/);
 });

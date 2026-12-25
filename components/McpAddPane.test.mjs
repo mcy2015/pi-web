@@ -22,8 +22,9 @@ const jiti = createJiti(import.meta.url, {
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { McpAddPane, MCP_ADD_MODE_STORAGE_KEY, readMcpAddMode, writeMcpAddMode } = await jiti.import("./McpAddPane.tsx");
+const { McpAddPane, MCP_ADD_MODE_STORAGE_KEY, readMcpAddMode, writeMcpAddMode, mcpFormCancelActions, mcpFormEditingKey, mcpFormOpeningState, mcpFormSaveActions } = await jiti.import("./McpAddPane.tsx");
 const { EMPTY_MCP_ADD_DRAFT } = await jiti.import("./mcp-add-helpers.ts");
+const { replaceMcpFormRow, toSaveRequest } = await jiti.import("./mcp-server-form-helpers.ts");
 const { enLocale } = await jiti.import("@/lib/i18n/messages/en.ts");
 
 const h = React.createElement;
@@ -37,6 +38,11 @@ function decode(html) {
 /** The text of the markup, tags dropped, entities decoded. */
 function text(html) {
   return decode(html.replace(/<wbr\/>/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+/** A message's text, to match literally in a RegExp (its parentheses and dots are not syntax). */
+function literal(message) {
+  return message.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 const globalFile = { scope: "global", path: "/Users/me/.pi/agent/mcp.json", exists: true, problems: [] };
@@ -71,6 +77,25 @@ function pane(props = {}) {
     ...props,
     ...(props.draft ? { draft: { ...EMPTY_MCP_ADD_DRAFT, ...props.draft } } : {}),
   }))));
+}
+
+/** A stored server as the overview lists it: validated, connectable, nothing to refuse an edit over. */
+function listedServer(overrides = {}) {
+  return {
+    name: "docs", scope: "global", sourcePath: globalFile.path, configKey: "k", enabled: true, validated: true,
+    envNames: [], headerNames: [], usesOAuth: false, commandFields: [], variableReferences: [], masked: false,
+    ...overrides,
+  };
+}
+
+/** The pane opened on a stored server (an edit), the listing naming it. */
+function editPane(server, props = {}) {
+  return pane({ editing: server, data: { ...overview(), servers: [server] }, ...props });
+}
+
+/** The titles of the markup, in order. */
+function titles(html) {
+  return [...html.matchAll(/class="config-detail-title">([^<]*)</g)].map((match) => match[1]);
 }
 
 /** The mode switch, first in the pane: its two buttons as `[label, aria-pressed]`, in order. */
@@ -185,4 +210,112 @@ test("while another change is on its way the form waits too: Add and Cancel disa
   const idleCancel = idle.match(new RegExp(`<button type="button"([^>]*)class="config-button config-button-secondary[^"]*"([^>]*)>${messages["mcpForm.cancel"]}</button>`));
   assert.ok(idleCancel);
   assert.doesNotMatch(`${idleCancel[1]} ${idleCancel[2]}`, /disabled/);
+});
+
+// ---------------------------------------------------------------------------
+// An edit of a stored server
+
+test("an edit opens on the form alone: no switch, the entry's name for the title, its fields from the listing, no paste box", () => {
+  const server = listedServer({ transport: "http", url: "https://docs.example/mcp", headerNames: ["Authorization"], description: "The docs" });
+  // The add's remembered mode, whatever it was, has no say: an edit is never the paste.
+  const html = editPane(server, { initialMode: "paste" });
+  // The pane's switch is the first thing under `.pane`; the form's own transport switch is another.
+  assert.doesNotMatch(html, /<div class="pane"><div class="segmented">/, "no [Paste | Form] switch");
+  assert.doesNotMatch(html, new RegExp(`>${messages["mcpForm.mode.paste"]}<`));
+  assert.doesNotMatch(html, new RegExp(`>${messages["mcpForm.mode.form"]}<`));
+  assert.doesNotMatch(html, new RegExp(`aria-label="${messages["mcp.add.inputLabel"]}"`), "no paste box");
+  assert.doesNotMatch(html, /config-add-source-catalog/, "the catalogs belong to the paste");
+  // One title for the whole pane: the pane's, naming the entry, where the switch stands for an add; the form's own Add title is left out in an edit.
+  assert.deepEqual(titles(html), ["Edit docs"]);
+  // The form's boxes, as the listing has the entry: its name, the transport pressed, its header row by name.
+  assert.match(html, new RegExp(`aria-label="${messages["config.name"]}"[^>]*value="docs"`));
+  const transport = html.match(new RegExp(`<div role="group" aria-label="${messages["mcpForm.transport"]}"[^>]*>([\\s\\S]*?)</div>`))?.[1];
+  assert.ok(transport, "the form has its transport switch");
+  assert.match(transport, new RegExp(`aria-pressed="true" class="segment">${literal(messages["mcpForm.transport.http"])}</button>`));
+  assert.match(transport, new RegExp(`aria-pressed="false" class="segment">${literal(messages["mcpForm.transport.stdio"])}</button>`));
+  assert.match(html, new RegExp(`aria-label="${messages["mcpForm.row.name"]}"[^>]*value="Authorization"`));
+  // The stored URL stands in for the empty box, so Save does not wait.
+  assert.doesNotMatch(addButton(html).tag, /disabled/);
+  assert.equal(text(html).includes(messages["mcpForm.cancel"]), true, "the form has its Cancel");
+  // Back on an add, the same instance shows the switch again.
+  assert.deepEqual(modeButtons(pane()), [[messages["mcpForm.mode.paste"], "true"], [messages["mcpForm.mode.form"], "false"]]);
+});
+
+test("the scope of an edit is the entry's, not the add's: a project entry's form has the project file for its target", () => {
+  const server = listedServer({ scope: "project", sourcePath: projectFile.path, transport: "http", url: "https://docs.example/mcp" });
+  // The add's own scope is global here (the paste's draft), and is not consulted.
+  const html = editPane(server, { draft: { scope: "global" } });
+  assert.match(text(html), /\/\.pi\/mcp\.json/, "the project file is the target");
+  // In an edit the Save to switch stays to show the file, and offers the entry's scope alone: the other one is disabled, so an edit never changes files.
+  if (html.includes(`aria-label="${messages["config.saveTo"]}"`)) {
+    assert.deepEqual(saveToOptions(html), [[messages["skills.scope.project"], "true"]], "only the entry's scope can be chosen");
+    assert.match(text(html), new RegExp(messages["skills.scope.global"]), "the other scope is still named, as disabled");
+  }
+});
+
+test("an edit's Cancel closes the editor and nothing else: no mode remembered, no switch to the paste; a create's switches back", () => {
+  const close = mcpFormCancelActions(listedServer());
+  assert.deepEqual(close, { close: true });
+  // The pane switches (and so writes `pi-web:mcp-add-mode`) only for a `switchTo`; an edit has none.
+  assert.equal("switchTo" in close, false);
+  assert.deepEqual(mcpFormCancelActions(undefined), { close: false, switchTo: "paste" });
+});
+
+test("an edit's save that worked goes to onEdited with the entry as loaded and whether the request set a connecting value, never onSaved; a create's goes to onSaved", () => {
+  const previous = listedServer();
+  const body = { ...overview(), saved: { scope: "global", name: "docs", path: globalFile.path } };
+  // Nothing typed over: only the name and the switches travel; the listing alone would say the same.
+  const untouched = toSaveRequest(mcpFormOpeningState(previous, undefined), false);
+  const actions = mcpFormSaveActions({ ok: true, data: body }, previous, untouched);
+  assert.deepEqual(actions.edited, { body, previous, valuesChanged: false });
+  assert.equal(actions.saved, undefined);
+  assert.equal(actions.failure, null, "nothing to show, nothing to tell the panel");
+  assert.equal(actions.trust, undefined, "a success's trust travels in its body");
+  assert.deepEqual(mcpFormSaveActions({ ok: true, data: body }, undefined), { saved: body, failure: null });
+  // A connecting value set: the signal is true even though the source did not change — a rotation, which the listing cannot tell from no change.
+  const rotated = replaceMcpFormRow(mcpFormOpeningState(listedServer({ transport: "http", url: "https://x", headerNames: ["Authorization"], secretSources: [{ kind: "header", name: "Authorization", source: "keychain", service: "pi-web.mcp.docs.7f3a2c", account: "headers.Authorization" }] }), undefined), "header", 0);
+  assert.equal(mcpFormSaveActions({ ok: true, data: body }, previous, toSaveRequest(rotated, false)).edited.valuesChanged, true);
+  // Only the description typed over: false. The working directory typed over, even to the same text: true (this entry is stdio, so its URL is not a field the request carries).
+  const base = mcpFormOpeningState(previous, undefined);
+  assert.equal(mcpFormSaveActions({ ok: true, data: body }, previous, toSaveRequest({ ...base, form: { ...base.form, description: "New" } }, false)).edited.valuesChanged, false);
+  assert.equal(mcpFormSaveActions({ ok: true, data: body }, previous, toSaveRequest({ ...base, form: { ...base.form, cwd: "/tmp" } }, false)).edited.valuesChanged, true);
+  // A caller that passes no request (none was sent): nothing was set.
+  assert.equal(mcpFormSaveActions({ ok: true, data: body }, previous).edited.valuesChanged, false);
+});
+
+test("a refused or unanswered edit is shown in the form and handed to onFailed with its reason; a refusal's trust reaches the page", () => {
+  const previous = listedServer();
+  const trust = { requiresTrust: true, trusted: true, decision: true, decisionPath: cwd, inherited: false };
+  const refusal = { error: "The entry changed since it was loaded; refresh and edit it again", reason: "entry-changed", trust };
+  const refused = mcpFormSaveActions({ ok: false, failure: refusal, status: 409, timedOut: false }, previous);
+  assert.deepEqual(refused, { failure: refusal, trust });
+  assert.equal(refused.edited, undefined);
+  assert.equal(refused.saved, undefined);
+  // No answer within the wait: the save may still land, so the listing is read again; the failure says that alone.
+  const timedOut = mcpFormSaveActions({ ok: false, failure: { error: "HTTP 504", reason: "internal" }, status: 504, timedOut: true }, previous);
+  assert.deepEqual(timedOut, { failure: { timedOut: true } });
+  // A refusal that carries no trust hands none over, in a create as in an edit.
+  const bare = { error: "name is taken", reason: "name-taken", suggestedName: "docs-2" };
+  assert.deepEqual(mcpFormSaveActions({ ok: false, failure: bare, status: 400, timedOut: false }, previous), { failure: bare });
+  assert.deepEqual(mcpFormSaveActions({ ok: false, failure: bare, status: 400, timedOut: false }, undefined), { failure: bare });
+});
+
+test("the form follows the entry it is open on: another content key or name reopens it, the same entry reloaded does not; a create's key is null", () => {
+  const server = listedServer();
+  assert.equal(mcpFormEditingKey(undefined), null);
+  assert.equal(mcpFormEditingKey(server), "k\0docs");
+  assert.equal(mcpFormEditingKey({ ...server }), "k\0docs", "the same entry as another object: the listing reloaded under the form");
+  assert.notEqual(mcpFormEditingKey({ ...server, configKey: "k2" }), "k\0docs", "the entry's content changed");
+  assert.notEqual(mcpFormEditingKey({ ...server, name: "api" }), "k\0docs", "renamed");
+  // Opened on the entry: its scope, name and transport, every value row kept; a create opens empty in the pane's scope.
+  const state = mcpFormOpeningState(listedServer({ transport: "http", url: "https://x", headerNames: ["Authorization"] }), "project");
+  assert.equal(state.mode, "edit");
+  assert.equal(state.scope, "global");
+  assert.equal(state.form.name, "docs");
+  assert.equal(state.form.transport, "http");
+  assert.deepEqual(state.headers.map((ui) => [ui.row.key, ui.edit.op]), [["Authorization", "keep"]]);
+  const created = mcpFormOpeningState(undefined, "project");
+  assert.equal(created.mode, undefined);
+  assert.equal(created.scope, "project");
+  assert.equal(created.form.name, "");
 });

@@ -1,7 +1,8 @@
-import type { McpConfigFileProblemReason, McpRefusalReason, McpScope, McpResponse, McpServerInfo, ProjectTrustStatus } from "@/lib/api-types";
+import type { McpConfigFileProblemReason, McpRefusalReason, McpScope, McpResponse, McpSecretSource, McpServerInfo, ProjectTrustStatus } from "@/lib/api-types";
 import type { MessageKey, Translate } from "@/lib/i18n/types";
 import {
   formProblems,
+  type McpClientSecretOp,
   type McpFormFieldProblem,
   type McpFormProblem,
   type McpKeychainInput,
@@ -18,9 +19,10 @@ import { isSecretName, literalSecretFields, SECRET_MASK, type LiteralSecretField
 import { displayMcpPath, formatMcpCommandLine, revealHiddenCharacters } from "@/lib/mcp-server-display";
 import { buildKeychainReference, configFieldPath, keychainAccountName, KEYCHAIN_SERVICE_PREFIX, type KeychainAuthScheme } from "@/lib/mcp-secret-sources";
 import { MCP_ADD_BREADTH_KEYS, MCP_ADD_PROJECT_BLOCK_KEYS, mcpAddProjectBlockText, mcpAddProjectMode, mcpSecretPathTakesVariable, type McpAddProjectBlock } from "./mcp-add-helpers";
-import { isBlockingFileProblem, mcpServerKey, mcpTestBlock, mcpWritesOff } from "./mcp-config-helpers";
-// The Added notice's shape is the panel's own type (`McpConfig.tsx`); type-only, so this module stays free of the component at run time.
+import { isBlockingFileProblem, mcpServerKey, mcpTestBlock, mcpWritesOff, type McpWriteBlock } from "./mcp-config-helpers";
+// The Added notice's shape is the panel's own type (`McpConfig.tsx`), the edit's undo and a kept item's identity the notices' (`mcp-secret-notices.tsx`); type-only, so this module stays free of the components at run time.
 import type { McpAddedNotice } from "./McpConfig";
+import type { McpEditUndoInfo, McpSecretIdentity } from "./mcp-secret-notices";
 
 // The Settings › MCP form's pure half (plan:
 // docs/plans/pi-web-mcp-form-secrets.plan.zh-CN.md, §6): what the user has
@@ -37,6 +39,14 @@ import type { McpAddedNotice } from "./McpConfig";
 // arrives in the literal box that way (`carriedSecret`) stays in a password
 // box and masked in the preview under whatever name, until the user types
 // over it.
+//
+// Opened on a stored server (an edit), every value row starts as kept
+// (`edit.op: "keep"`): the listing names where its value comes from and
+// never the value, so the row shows that and sends `keep` until the user
+// replaces it (`replaceMcpFormRow()`), which opens it for input, or removes
+// it (`removeMcpFormRow()`, a mark the payload sends as `remove`). The
+// scalars the user has not typed over stay out of `form` (absent = kept)
+// and are shown from `stored`; `enabled` and `exposure` are always sent.
 
 export type McpFormScope = McpScope;
 
@@ -48,7 +58,44 @@ export interface McpFormUiRow {
   sourceTouched: boolean;
   /** The literal text is a secret that was the keychain's (or sat under a secret's name) before the source or the name changed: still hidden, until the user types into the box. */
   carriedSecret?: boolean;
+  /** The row the payload takes once it is a `set`; for a kept row of an edit, an empty placeholder. */
   row: { key: string; op: "set"; value: McpValueInput };
+  /** An edit only: the stored row as loaded — kept as it is (`keep`, with where its value comes from) or marked for removal (`remove`) — until the user replaces it. Absent for a row typed into this form. */
+  edit?: { op: "keep" | "remove"; kept?: McpFormKeptSource };
+  /** An edit only: the row was kept and the user opened it with Replace…, so an empty keychain box means "keep the stored item", not a missing secret. */
+  replaced?: true;
+}
+
+/** Where the stored value of an edit's kept row comes from, as the listing names it: the source and the item, never the value. */
+export interface McpFormKeptSource {
+  source: McpSecretSource["source"];
+  service?: string;
+  account?: string;
+  scheme?: KeychainAuthScheme;
+  /** An `env` row: the first variable the stored value references, as the listing names it. */
+  variable?: string;
+  /** An `env` row of a global entry whose variable Pi Web's own environment does not set (the listing's `hostUnsetVariables`): the value is empty at a connection, so the kept row warns as the detail's tag does. */
+  unset?: true;
+}
+
+/** What the listing shows of the entry an edit was opened on: the value of every box the user has not typed in yet (`form.x ?? stored.x`). Literal secrets are never here. */
+export interface McpFormStoredValues {
+  command?: string; args?: string[]; cwd?: string; url?: string; description?: string;
+  timeout?: string; protocol?: "auto" | "2026-07-28" | "";
+  authProvider?: string;
+  /** The `oauth` members the entry has, each as an empty placeholder: the listing names them without their values. */
+  oauth?: { clientId?: string; callbackPort?: string; callbackUrl?: string; scope?: string; clientName?: string; authServerMetadataUrl?: string; clientRegistration?: "auto" | "cimd" | "dcr" | "" };
+  /** The values the listing masked (they hold `"•••"`): one saved as shown would replace the whole value. */
+  maskedFields: Array<"command" | "args" | "cwd" | "url">;
+}
+
+/** The stored entry an edit is applied to, as the page loaded it. */
+export interface McpFormEditing {
+  scope: "global" | "project";
+  name: string;
+  configKey: string;
+  signedIn: boolean;
+  oauthStateStored: boolean;
 }
 
 export interface McpFormUiState {
@@ -58,6 +105,12 @@ export interface McpFormUiState {
   headers: McpFormUiRow[];
   /** `oauth.clientSecret`: a row without a name. */
   clientSecret: McpFormUiRow;
+  /** An edit of a stored server; absent for a create. */
+  mode?: "create" | "edit";
+  /** An edit's stored values, for display. */
+  stored?: McpFormStoredValues;
+  /** An edit's target. */
+  editing?: McpFormEditing;
 }
 
 /** A new server's empty form: remote (HTTP), enabled, Code mode, no rows; the client secret starts as an untouched, empty literal. */
@@ -68,6 +121,86 @@ export function emptyMcpFormUi(scope: McpScope): McpFormUiState {
     env: [],
     headers: [],
     clientSecret: { key: "", sourceTouched: false, row: { key: "", op: "set", value: { source: "literal", text: "" } } },
+  };
+}
+
+/** The `oauth` members the form has a box for (`clientSecret` is a row of its own). */
+const OAUTH_TEXT_MEMBERS: ReadonlySet<string> = new Set(["clientId", "callbackPort", "callbackUrl", "scope", "clientName", "authServerMetadataUrl", "clientRegistration"]);
+
+/** The listing's source of one stored value as a kept row names it; a header is matched whatever its case, as HTTP reads header names. */
+function keptSourceOf(server: Pick<McpServerInfo, "scope" | "secretSources" | "variableReferences" | "hostUnsetVariables">, kind: McpSecretSource["kind"], name: string | undefined): McpFormKeptSource | undefined {
+  const names = (item: { name?: string }): boolean => name === undefined ? item.name === undefined : kind === "header" ? item.name?.toLowerCase() === name.toLowerCase() : item.name === name;
+  const found = (server.secretSources ?? []).find((item) => item.kind === kind && names(item));
+  if (found === undefined) return undefined;
+  const reference = server.variableReferences.find((item) => item.kind === kind && names(item));
+  const variable = found.source === "env" ? reference?.variables[0] : undefined;
+  return {
+    source: found.source,
+    ...(found.service !== undefined ? { service: found.service } : {}),
+    ...(found.account !== undefined ? { account: found.account } : {}),
+    ...(found.scheme !== undefined ? { scheme: found.scheme } : {}),
+    ...(variable !== undefined ? { variable } : {}),
+    // Only a global entry's variables are the host's to know (the listing says nothing of the environment to a project), as the detail's tag reads it.
+    ...(variable !== undefined && server.scope === "global" && server.hostUnsetVariables?.includes(variable) ? { unset: true as const } : {}),
+  };
+}
+
+/** An edit's row for a stored value: untouched, an empty literal as its placeholder, and `keep` with where the value comes from. */
+function keptRow(id: string, name: string, kept: McpFormKeptSource | undefined): McpFormUiRow {
+  return { key: id, sourceTouched: false, row: { key: name, op: "set", value: { source: "literal", text: "" } }, edit: { op: "keep", ...(kept ? { kept } : {}) } };
+}
+
+/**
+ * The form opened on a stored server (plan §6.3): every value row starts
+ * as kept, and the scalars live in `stored` for display, masked as the
+ * listing masked them. `form` holds the name, the transport, `enabled` and
+ * `exposure` (always sent: `applyFormPatch()` takes `true` and `"codemode"`
+ * as the key's removal, a create's omission) and, from here on, only what
+ * the user types. The transport is the listing's, else read from the
+ * presence of a URL as the route reads it.
+ */
+export function mcpFormUiFromServer(server: McpServerInfo): McpFormUiState {
+  const transport: "stdio" | "http" = server.transport ?? (server.url !== undefined ? "http" : "stdio");
+  const rows = (kind: "env" | "header", names: readonly string[]): McpFormUiRow[] => {
+    const list: McpFormUiRow[] = [];
+    for (const name of names) list.push(keptRow(freshRowKey(list), name, keptSourceOf(server, kind, name)));
+    return list;
+  };
+  const oauthNames = server.oauthNames ?? [];
+  const oauth: NonNullable<McpFormStoredValues["oauth"]> = {};
+  for (const member of oauthNames) {
+    // The listing gives the members, not their values: each is a placeholder the form shows as stored.
+    if (OAUTH_TEXT_MEMBERS.has(member)) oauth[member as keyof typeof oauth] = "";
+  }
+  const masked = (value: string | undefined): boolean => value !== undefined && value.includes(SECRET_MASK);
+  return {
+    scope: server.scope,
+    mode: "edit",
+    form: { name: server.name, transport, enabled: server.enabled, exposure: server.exposure ?? "codemode" },
+    env: rows("env", server.envNames),
+    headers: rows("header", server.headerNames),
+    clientSecret: oauthNames.includes("clientSecret")
+      ? keptRow("", "", keptSourceOf(server, "oauth-client-secret", undefined))
+      : emptyMcpFormUi(server.scope).clientSecret,
+    stored: {
+      ...(server.command !== undefined ? { command: server.command } : {}),
+      ...(server.args !== undefined ? { args: [...server.args] } : {}),
+      ...(server.cwd !== undefined ? { cwd: server.cwd } : {}),
+      ...(server.url !== undefined ? { url: server.url } : {}),
+      ...(server.description !== undefined ? { description: server.description } : {}),
+      ...(server.timeout !== undefined ? { timeout: String(server.timeout) } : {}),
+      // The SDK admits "auto" and "2026-07-28" alone; any other value fails its validator, so that entry is not editable.
+      ...(server.protocol !== undefined ? { protocol: server.protocol as McpFormStoredValues["protocol"] } : {}),
+      ...(server.authProvider !== undefined ? { authProvider: server.authProvider } : {}),
+      ...(Object.keys(oauth).length > 0 ? { oauth } : {}),
+      maskedFields: [
+        ...(masked(server.command) ? ["command" as const] : []),
+        ...(server.args?.some(masked) ? ["args" as const] : []),
+        ...(masked(server.cwd) ? ["cwd" as const] : []),
+        ...(masked(server.url) ? ["url" as const] : []),
+      ],
+    },
+    editing: { scope: server.scope, name: server.name, configKey: server.configKey, signedIn: server.signedIn === true, oauthStateStored: server.oauthStateStored === true },
   };
 }
 
@@ -163,8 +296,51 @@ export function addMcpFormRow(state: McpFormUiState, kind: "env" | "header"): Mc
   return withList(state, kind, [...rows, { key: freshRowKey(rows), sourceTouched: false, row: { key: "", op: "set", value: { source: "literal", text: "" } } }]);
 }
 
-export function removeMcpFormRow(state: McpFormUiState, kind: "env" | "header", index: number): McpFormUiState {
-  return withList(state, kind, listOf(state, kind).filter((_, at) => at !== index));
+/**
+ * One row fewer. In an edit, a row the entry stored is not dropped from
+ * the list but marked `remove`, so the payload has the route take the key
+ * out (`restoreMcpFormRow()` takes the mark back); the client secret is a
+ * list of one, at index 0. A row typed into this form is dropped, as in a
+ * create.
+ */
+export function removeMcpFormRow(state: McpFormUiState, kind: McpValueKind, index: number): McpFormUiState {
+  const rows = listOf(state, kind);
+  const row = rows[index];
+  if (row?.edit !== undefined) {
+    if (row.edit.op === "remove") return state;
+    return withList(state, kind, rows.map((item, at) => (at === index ? { ...item, edit: { op: "remove", ...(item.edit?.kept ? { kept: item.edit.kept } : {}) } } : item)));
+  }
+  return withList(state, kind, rows.filter((_, at) => at !== index));
+}
+
+/** The value a kept row starts with once the user replaces it, by where the stored value comes from: a keychain row keeps its item until a secret is typed (a rotation), a variable or a command starts empty, anything else as literal text. A stored scheme is carried only where the form may send one, an Authorization header (`formProblems()` refuses it elsewhere; the route keeps the reference's own on a rotation anyway). */
+function replacedValue(kept: McpFormKeptSource | undefined, kind: McpValueKind, key: string): McpValueInput {
+  switch (kept?.source) {
+    case "keychain": {
+      const allowed = defaultSchemeFor(kind, key);
+      const scheme = allowed === undefined ? undefined : kept.scheme ?? allowed;
+      return { source: "keychain", ...(scheme ? { scheme } : {}) };
+    }
+    case "env": return { source: "env", variable: "" };
+    case "command": return { source: "command", command: "" };
+    default: return { source: "literal", text: "" };
+  }
+}
+
+/**
+ * The user replaces a kept row's value: the row opens for input, from its
+ * stored source's start, and is the form's own from here on (`sourceTouched`:
+ * the name leaves the source alone). Any other row is returned as it is.
+ */
+export function replaceMcpFormRow(state: McpFormUiState, kind: McpValueKind, index: number): McpFormUiState {
+  return withRow(state, kind, index, (ui) => (
+    ui.edit?.op !== "keep" ? ui : { key: ui.key, sourceTouched: true, replaced: true, row: { ...ui.row, value: replacedValue(ui.edit.kept, kind, ui.row.key) } }
+  ));
+}
+
+/** An edit's removed row is kept after all: back to `keep`, as loaded. */
+export function restoreMcpFormRow(state: McpFormUiState, kind: McpValueKind, index: number): McpFormUiState {
+  return withRow(state, kind, index, (ui) => (ui.edit?.op !== "remove" ? ui : { ...ui, edit: { op: "keep", ...(ui.edit.kept ? { kept: ui.edit.kept } : {}) } }));
 }
 
 /** A keychain value without its scheme once the row is no Authorization header: a scheme belongs to that header alone. */
@@ -186,9 +362,12 @@ function notCarried(ui: McpFormUiRow): McpFormUiRow {
  * the default for the new name. The keychain's secret, become literal text
  * under a plain name that way, is carried (`carriedSecret`), and a keychain
  * value loses its scheme when the name is no longer an Authorization header's.
+ * A stored row of an edit keeps the name it was loaded with (its key is what
+ * the entry holds): renaming one is refused, the state returned as it is.
  */
 export function renameMcpFormRow(state: McpFormUiState, kind: McpValueKind, index: number, name: string, keychainAvailable: boolean): McpFormUiState {
   return withRow(state, kind, index, (ui) => {
+    if (ui.edit !== undefined) return ui;
     if (ui.sourceTouched) return { ...ui, row: { ...ui.row, key: name, value: withoutForeignScheme(ui.row.value, kind, name) } };
     const source = defaultSourceFor(kind, name, keychainAvailable);
     const carried = ui.row.value.source === "keychain" && source === "literal";
@@ -231,11 +410,12 @@ export function setMcpFormRowScheme(state: McpFormUiState, kind: McpValueKind, i
  * The state with every row whose source the user has not chosen set to the
  * default for its name (the keychain's availability may have arrived since,
  * or a name may have been typed before it did); the same object when nothing
- * changes.
+ * changes. A stored row of an edit is left alone until it is replaced: its
+ * placeholder is not a value to find a source for.
  */
 export function followSourceDefaults(state: McpFormUiState, keychainAvailable: boolean): McpFormUiState {
   const fix = (ui: McpFormUiRow, kind: McpValueKind): McpFormUiRow => {
-    if (ui.sourceTouched) return ui;
+    if (ui.sourceTouched || ui.edit !== undefined) return ui;
     const source = defaultSourceFor(kind, ui.row.key, keychainAvailable);
     if (source === ui.row.value.source) return ui;
     return { ...ui, row: { ...ui.row, value: valueForSource(source, ui.row.value, kind, ui.row.key) } };
@@ -255,20 +435,46 @@ function clientSecretIsPristine(state: McpFormUiState): boolean {
   return !state.clientSecret.sourceTouched && isEmptyValue(state.clientSecret.row.value);
 }
 
+/** The row as the payload takes it: an edit's kept or removed row by its `op` alone (no value travels), any other as the `set` it is. */
+function payloadRow(ui: McpFormUiRow): McpValueRow {
+  if (ui.edit?.op === "keep") return { key: ui.row.key, op: "keep" };
+  if (ui.edit?.op === "remove") return { key: ui.row.key, op: "remove" };
+  return ui.row;
+}
+
 /**
  * The server's form payload: the rows as the route reads them (`op: "set"`,
- * the row's name), the other server type's fields left out (the form keeps
- * them for a switch back), empty optional scalars dropped, and `authProvider`
- * only for a global server (pi's rule: auth is global-only, and the form
- * hides the field for a project). The OAuth client secret is sent once the
- * user touched it or OAuth has another member.
+ * the row's name; an edit's kept or removed row as `keep` / `remove`), the
+ * other server type's fields left out (the form keeps them for a switch
+ * back), and `authProvider` only for a global server (pi's rule: auth is
+ * global-only, and the form hides the field for a project). The OAuth client
+ * secret is sent once the user touched it or OAuth has another member; an
+ * edit's as its row's `op`.
+ *
+ * A create sends a scalar only with something in it, the defaults omitted. An
+ * edit sends what the user typed, `""` included (the route removes the key)
+ * and the defaults too (`enabled: true`, `exposure: "codemode"`, `protocol:
+ * "auto"`), and nothing for a box left as stored: absent keeps the key.
  */
 export function toFormPayload(state: McpFormUiState): McpServerForm {
   const { form, scope } = state;
+  const edit = state.mode === "edit";
   const stdio = form.transport === "stdio";
-  const rows = (list: readonly McpFormUiRow[]): McpValueRow[] => list.map((ui) => ui.row);
+  const rows = (list: readonly McpFormUiRow[]): McpValueRow[] => list.map(payloadRow);
+  /** A text scalar: an edit sends it as typed (`""` removes the key); a create only with something in it. */
+  const text = (value: string | undefined): value is string => value !== undefined && (edit || value !== "");
+  /** The command or the URL: whitespace alone is nothing to connect to, for a create as for the form's own check. */
+  const target = (value: string | undefined): value is string => value !== undefined && (edit || value.trim() !== "");
   const oauth = form.oauth;
-  const oauthMembers: McpOAuthForm = {
+  const oauthMembers: McpOAuthForm = edit ? {
+    ...(oauth?.clientId !== undefined ? { clientId: oauth.clientId } : {}),
+    ...(oauth?.callbackPort !== undefined ? { callbackPort: oauth.callbackPort } : {}),
+    ...(oauth?.callbackUrl !== undefined ? { callbackUrl: oauth.callbackUrl } : {}),
+    ...(oauth?.scope !== undefined ? { scope: oauth.scope } : {}),
+    ...(oauth?.clientName !== undefined ? { clientName: oauth.clientName } : {}),
+    ...(oauth?.authServerMetadataUrl !== undefined ? { authServerMetadataUrl: oauth.authServerMetadataUrl } : {}),
+    ...(oauth?.clientRegistration !== undefined ? { clientRegistration: oauth.clientRegistration } : {}),
+  } : {
     ...(oauth?.clientId ? { clientId: oauth.clientId } : {}),
     ...(oauth?.callbackPort ? { callbackPort: oauth.callbackPort } : {}),
     ...(oauth?.callbackUrl ? { callbackUrl: oauth.callbackUrl } : {}),
@@ -277,37 +483,64 @@ export function toFormPayload(state: McpFormUiState): McpServerForm {
     ...(oauth?.authServerMetadataUrl ? { authServerMetadataUrl: oauth.authServerMetadataUrl } : {}),
     ...(oauth?.clientRegistration && oauth.clientRegistration !== "auto" ? { clientRegistration: oauth.clientRegistration } : {}),
   };
-  const withClientSecret = !clientSecretIsPristine(state);
-  const oauthPayload = Object.keys(oauthMembers).length > 0 || withClientSecret
-    ? { ...oauthMembers, ...(withClientSecret ? { clientSecret: { op: "set" as const, value: state.clientSecret.row.value } } : {}) }
-    : undefined;
+  // An edit's kept or removed client secret goes by its `op`; otherwise the row is sent once touched or with another OAuth member.
+  const secretOp = state.clientSecret.edit?.op;
+  const clientSecret: McpClientSecretOp | undefined = secretOp === "keep" ? { op: "keep" }
+    : secretOp === "remove" ? { op: "remove" }
+    : clientSecretIsPristine(state) ? undefined
+    : { op: "set", value: state.clientSecret.row.value };
+  const oauthPayload = Object.keys(oauthMembers).length > 0 || clientSecret !== undefined ? { ...oauthMembers, ...(clientSecret !== undefined ? { clientSecret } : {}) } : undefined;
   // One argument per line of the box; an empty line is none.
   const args = (form.args ?? []).filter((arg) => arg !== "");
   return {
     name: form.name,
     transport: form.transport,
     ...(stdio ? {
-      ...(form.command?.trim() ? { command: form.command } : {}),
-      ...(args.length > 0 ? { args } : {}),
-      ...(form.cwd ? { cwd: form.cwd } : {}),
+      ...(target(form.command) ? { command: form.command } : {}),
+      ...(edit ? (form.args !== undefined ? { args } : {}) : args.length > 0 ? { args } : {}),
+      ...(text(form.cwd) ? { cwd: form.cwd } : {}),
       ...(state.env.length > 0 ? { env: rows(state.env) } : {}),
     } : {
-      ...(form.url?.trim() ? { url: form.url } : {}),
+      ...(target(form.url) ? { url: form.url } : {}),
       ...(state.headers.length > 0 ? { headers: rows(state.headers) } : {}),
-      ...(scope === "global" && form.authProvider ? { authProvider: form.authProvider } : {}),
+      ...(scope === "global" && text(form.authProvider) ? { authProvider: form.authProvider } : {}),
       ...(oauthPayload ? { oauth: oauthPayload } : {}),
     }),
-    ...(form.description ? { description: form.description } : {}),
-    ...(form.timeout ? { timeout: form.timeout } : {}),
-    ...(form.protocol && form.protocol !== "auto" ? { protocol: form.protocol } : {}),
-    ...(form.enabled === false ? { enabled: false } : {}),
-    ...(form.exposure && form.exposure !== "codemode" ? { exposure: form.exposure } : {}),
+    ...(text(form.description) ? { description: form.description } : {}),
+    ...(text(form.timeout) ? { timeout: form.timeout } : {}),
+    ...(form.protocol !== undefined && (edit || (form.protocol !== "" && form.protocol !== "auto")) ? { protocol: form.protocol } : {}),
+    ...(form.enabled !== undefined && (edit || form.enabled === false) ? { enabled: form.enabled } : {}),
+    ...(form.exposure !== undefined && (edit || form.exposure !== "codemode") ? { exposure: form.exposure } : {}),
   };
 }
 
-/** The body of `POST /api/mcp { action: "save" }` for the state; `trustFolder` for a fresh folder the save trusts in the same step. */
-export function toSaveRequest(state: McpFormUiState, trustFolder: boolean): { action: "save"; scope: McpScope; form: McpServerForm; trustFolder?: true } {
-  return { action: "save", scope: state.scope, form: toFormPayload(state), ...(trustFolder ? { trustFolder: true as const } : {}) };
+/** The stored entry an edit is applied to, as the request names it. */
+export interface McpEditTarget {
+  scope: McpScope;
+  name: string;
+  configKey: string;
+}
+
+/** The body of `POST /api/mcp { action: "save" }`: a create, which may trust a fresh folder in the same step, or an edit of the entry the page loaded, which never does. */
+export interface McpSaveRequest {
+  action: "save";
+  scope: McpScope;
+  form: McpServerForm;
+  trustFolder?: true;
+  edit?: McpEditTarget;
+}
+
+/**
+ * The body of `POST /api/mcp { action: "save" }` for the state; `trustFolder`
+ * for a fresh folder the save trusts in the same step. An edit is addressed
+ * to the entry it was opened on (`edit`, under its own scope) and carries no
+ * `trustFolder`: the route refuses the two together.
+ */
+export function toSaveRequest(state: McpFormUiState, trustFolder: boolean): McpSaveRequest {
+  const form = toFormPayload(state);
+  const editing = state.mode === "edit" ? state.editing : undefined;
+  if (editing) return { action: "save", scope: editing.scope, form, edit: { scope: editing.scope, name: editing.name, configKey: editing.configKey } };
+  return { action: "save", scope: state.scope, form, ...(trustFolder ? { trustFolder: true as const } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -381,6 +614,8 @@ export type McpFormSubmitBlock =
   | { kind: "transport"; transport: "stdio" | "http" }
   /** The rows (`env.API_KEY`, `headers.Authorization`, `oauth.clientSecret`) whose source is the keychain. */
   | { kind: "keychain"; fields?: string[] }
+  /** An edit's payload still holds the listing's `"•••"` in a scalar (the command, an argument, the working directory or the URL): saved as shown, it replaces the whole value. The fields, by their names. */
+  | { kind: "masked-value"; fields: string[] }
   | { kind: "store-loading" }
   /** The local `formProblems()`: how many fields are highlighted. */
   | { kind: "fields"; count: number }
@@ -425,6 +660,20 @@ function literalEntry(state: McpFormUiState): Record<string, unknown> {
     : { url: form.url, headers: literals(state.headers), ...(clientSecret.source === "literal" && clientSecret.text ? { oauth: { clientSecret: clientSecret.text } } : {}) };
 }
 
+/** The scalar fields of an edit's payload that still hold the listing's mask (`SECRET_MASK`) in what the server type sends: saved as shown, each would replace the whole value with the mask. */
+function maskedValueFields(payload: McpServerForm): string[] {
+  const holds = (value: string | undefined): boolean => value !== undefined && value.includes(SECRET_MASK);
+  const fields: string[] = [];
+  if (payload.transport === "stdio") {
+    if (holds(payload.command)) fields.push("command");
+    if (payload.args?.some(holds)) fields.push("args");
+    if (holds(payload.cwd)) fields.push("cwd");
+  } else if (holds(payload.url)) {
+    fields.push("url");
+  }
+  return fields;
+}
+
 /** A literal secret in a project save, as the paste pane's block says it (the route's `secret-global-only`): the fields by their labels, and whether one sits where pi reads no variable. */
 function literalSecretBlock(state: McpFormUiState): Extract<McpAddProjectBlock, { kind: "secret" }> | undefined {
   const label = (field: LiteralSecretField): string => field.kind === "env" || field.kind === "header"
@@ -436,12 +685,15 @@ function literalSecretBlock(state: McpFormUiState): Extract<McpAddProjectBlock, 
 }
 
 /**
- * Why Add waits, in the paste pane's order: MCP off, the name, a name the
- * file has already, the command or the URL, a keychain row while the store
- * is still loading or unavailable, the local `formProblems()`, then the
- * project block (the folder's trust first, then a literal secret, as the
- * paste pane ranks them) and a file that cannot be written. The route checks
- * all of it again.
+ * Why the form waits, in the paste pane's order: MCP off, the name, a name
+ * the file has already (an edit's own excepted: the route checks a rename
+ * against every other entry), the command or the URL (an edit's stored one
+ * stands in until the user types over it), a keychain row while the store is
+ * still loading or unavailable, the local `formProblems()` (by the edit's
+ * rules in an edit), then a value of an edit that still holds the listing's
+ * mask (it would be saved as the mask), the project block (the folder's trust
+ * first, then a literal secret, as the paste pane ranks them) and a file that
+ * cannot be written. The route checks all of it again.
  */
 export function mcpFormSubmitBlock(
   state: McpFormUiState,
@@ -449,21 +701,30 @@ export function mcpFormSubmitBlock(
 ): McpFormSubmitBlock | undefined {
   const { data, cwd, stores } = context;
   const { form, scope } = state;
+  const formMode = state.mode ?? "create";
+  const editing = formMode === "edit" ? state.editing : undefined;
   if (mcpWritesOff(data.mcp)) return { kind: "mcp-off" };
   if (!isValidServerName(form.name)) return { kind: "name" };
-  const taken = namesIn(data, scope);
+  const taken = namesIn(data, scope).filter((name) => name !== editing?.name);
   if (taken.includes(form.name)) {
     const file = data.files.find((item) => item.scope === scope);
     return { kind: "name-taken", name: form.name, suggestedName: suggestFreeName(form.name, taken), ...(file ? { path: file.path } : {}) };
   }
   // The command or the URL, typed or not: absent, emptied or whitespace alike, since an emptied box is nothing to connect to (and is not a highlighted field).
-  const target = form.transport === "stdio" ? form.command : form.url;
+  const typed = form.transport === "stdio" ? form.command : form.url;
+  const target = typed ?? (editing ? (form.transport === "stdio" ? state.stored?.command : state.stored?.url) : undefined);
   if (target === undefined || target.trim() === "") return { kind: "transport", transport: form.transport };
   const keychain = keychainFields(state);
   if (keychain.length > 0 && stores === null) return { kind: "store-loading" };
   if (keychain.length > 0 && !keychainAvailable(stores)) return { kind: "keychain", fields: keychain };
-  const problems = formProblems(toFormPayload(state), { mode: "create", scope });
+  const payload = toFormPayload(state);
+  const problems = formProblems(payload, { mode: formMode, scope });
   if (problems.length > 0) return { kind: "fields", count: problems.length };
+  // A create's `"•••"` is what the user typed; only an edit's payload can carry the listing's mask, from a box shown as stored.
+  if (editing) {
+    const maskedValues = maskedValueFields(payload);
+    if (maskedValues.length > 0) return { kind: "masked-value", fields: maskedValues };
+  }
   const mode = mcpAddProjectMode(data, cwd);
   if (scope === "project" && mode.kind === "blocked") return { kind: "scope", block: mode.block };
   // A literal secret keeps the save global, as the route would refuse it; said here with the way out, before the request.
@@ -483,6 +744,7 @@ export function submitBlockKey(block: McpFormSubmitBlock, _t: Translate): Messag
     case "name-taken": return "mcp.add.nameTaken";
     case "transport": return block.transport === "stdio" ? "mcpForm.blocked.command" : "mcpForm.blocked.url";
     case "keychain": return "mcpForm.blocked.keychain";
+    case "masked-value": return "mcpForm.blocked.maskedValue";
     case "store-loading": return "mcpForm.blocked.storeLoading";
     case "fields": return block.count === 1 ? "mcpForm.blocked.fieldsOne" : "mcpForm.blocked.fields";
     case "scope": return block.block ? projectBlockKey(block.block) : "mcp.add.projectBlocked.project-untrusted";
@@ -497,6 +759,8 @@ export function submitBlockText(block: McpFormSubmitBlock, t: Translate): string
       return t("mcp.add.nameTaken", { name: revealHiddenCharacters(block.name), path: block.path ? displayMcpPath(block.path) : "mcp.json" });
     case "keychain":
       return t("mcpForm.blocked.keychain", { fields: (block.fields ?? []).join(", ") });
+    case "masked-value":
+      return t("mcpForm.blocked.maskedValue", { fields: block.fields.join(", ") });
     case "fields":
       return block.count === 1 ? t("mcpForm.blocked.fieldsOne") : t("mcpForm.blocked.fields", { count: block.count });
     case "scope":
@@ -762,4 +1026,146 @@ export function mcpFormSavedPlan(body: McpSaveSuccessBody, cwd: string | null): 
   test: listed && !mcpTestBlock(listed, body) ? listed : undefined,
   trust,
  };
+}
+
+// ---------------------------------------------------------------------------
+// An edit of a stored server
+
+/** Whether renaming the server, as the form has it now, signs it out of OAuth: its credentials are kept under its name. Only an edit of a server that is signed in, or holds OAuth state, warns. */
+export function mcpFormRenameWarning(state: McpFormUiState): boolean {
+  const editing = state.editing;
+  return state.mode === "edit" && editing !== undefined && state.form.name !== editing.name && (editing.signedIn || editing.oauthStateStored);
+}
+
+/** What a connection uses, as the listing shows it: the scalars, the names, and every value's source and item. The command line keeps the file's order; the lists have none. */
+function connectsOf(server: McpServerInfo): string {
+  const sources = (server.secretSources ?? [])
+    .map(({ kind, name, source, service, account, scheme }) => JSON.stringify([kind, name ?? null, source, service ?? null, account ?? null, scheme ?? null]))
+    .sort();
+  const sorted = (names: string[] | undefined): string[] => [...(names ?? [])].sort();
+  return JSON.stringify([
+    server.url ?? null, server.command ?? null, server.args ?? null, server.cwd ?? null,
+    sorted(server.envNames), sorted(server.headerNames), server.authProvider ?? null, server.usesOAuth, sorted(server.oauthNames), sources,
+  ]);
+}
+
+/**
+ * Whether the edit re-connects the server — what a connection uses changed:
+ * the URL, the command line or working directory, an env var, header or
+ * OAuth member, the auth provider, or where any value comes from (the item a
+ * keychain row reads included). A change to the description, the switches,
+ * the exposure or the name alone does not: a session already connected goes
+ * on as it was.
+ */
+export function mcpFormEditConnectsChanged(before: McpServerInfo, after: McpServerInfo): boolean {
+  return connectsOf(before) !== connectsOf(after);
+}
+
+/** The scalars a connection uses, as the payload sends them: a change to any one re-connects. */
+const CONNECTING_SCALARS = ["command", "args", "cwd", "url", "authProvider", "timeout", "protocol"] as const;
+
+/**
+ * Whether an edit's save request carries a change a connection uses, read
+ * from the payload alone (what the user typed or replaced, never what the
+ * listing says of the result): any env or header row set (a replaced value,
+ * a rotation included — the same source with another value is a change the
+ * listing cannot tell), the client secret set, any OAuth member present, or
+ * one of the connecting scalars present (typed over, even to the same text).
+ * The server's name, its description, `enabled` and `exposure` do not count:
+ * every edit sends them, and no connection reads them as a change. Neither
+ * does a `keep` or `remove` row: only a `set` carries a value.
+ */
+export function mcpFormEditValuesChanged(form: McpServerForm): boolean {
+  const rows = [...(form.env ?? []), ...(form.headers ?? [])];
+  const setsValue = (row: McpValueRow): boolean => row.op === "set";
+  if (rows.some(setsValue)) return true;
+  // A kept client secret is the entry as it stands; a removed or set one is a change a connection reads.
+  if (form.oauth?.clientSecret !== undefined && form.oauth.clientSecret.op !== "keep") return true;
+  if (form.oauth !== undefined && Object.keys(form.oauth).some((key) => key !== "clientSecret")) return true;
+  return CONNECTING_SCALARS.some((key) => form[key] !== undefined);
+}
+
+/**
+ * The keychain items the server read before and nothing reads after (an
+ * edit that replaced or removed the row, a removal, or a rename: the
+ * reference does not follow a name) — what the page may offer to forget.
+ * Only Pi Web's own items (`pi-web.mcp.*`), each once.
+ */
+export function mcpFormOrphanedSecrets(before: McpServerInfo | undefined, after: McpServerInfo | undefined): Array<{ service: string; account: string }> {
+  const items = (server: McpServerInfo | undefined): string[] => (server?.secretSources ?? [])
+    .flatMap((item) => (item.source === "keychain" && item.service !== undefined && item.account !== undefined ? [JSON.stringify([item.service, item.account])] : []));
+  const read = new Set(items(after));
+  const orphans: Array<{ service: string; account: string }> = [];
+  for (const item of new Set(items(before))) {
+    if (read.has(item)) continue;
+    const [service, account] = JSON.parse(item) as [string, string];
+    orphans.push({ service, account });
+  }
+  return orphans;
+}
+
+/** What the panel does after an edit's save succeeded (plan §6.3), as `mcpFormSavedPlan()` says what it does after an Add: the saved server's row, under its new name; a Test when the edit may have changed what a connection uses; the edit's own undo while the route holds the entry it replaced; and the keychain items the entry read before and nothing reads now. */
+export interface McpFormEditedPlan {
+ /** The row to select: the saved server's, under its new name. */
+ key: string;
+ /** The saved server as the overview lists it, to Test once; undefined when nothing a connection uses changed — not in the request (`valuesChanged`), not in the listing (`mcpFormEditConnectsChanged()`), no keychain item written — or `mcpTestBlock()` says the route would refuse. */
+ test: McpServerInfo | undefined;
+ /** The edit's undo, while the route holds the entry it replaced. */
+ undo: McpEditUndoInfo | undefined;
+ /** The keychain items the entry read before and nothing reads after: what the page may offer to forget. */
+ orphans: McpSecretIdentity[];
+}
+
+/**
+ * What the panel does after an edit's save succeeded, over `mcpFormSavedPlan()`:
+ * the row under its new name; one Test when the edit may have changed what a
+ * connection uses — the request set a value a connection reads
+ * (`valuesChanged`, `mcpFormEditValuesChanged()` of its form: a rotation or a
+ * same-source replacement, which the listing cannot tell from no change), the
+ * listing shows a connection field changed (`mcpFormEditConnectsChanged()`),
+ * or the route wrote a keychain item (`storedSecrets`) — and `mcpTestBlock()`
+ * does not refuse the Test; the edit's own undo while the route holds the
+ * entry it replaced; and the items nothing reads now.
+ */
+export function formEditedPlan(body: McpSaveSuccessBody, previous: McpServerInfo, cwd: string | null, input: { valuesChanged: boolean }): McpFormEditedPlan {
+ const saved = mcpFormSavedPlan(body, cwd);
+ const listed = body.servers.find((item) => mcpServerKey(item) === saved.key);
+ const { undo } = body;
+ const test = saved.test;
+ const reconnected = test !== undefined && (input.valuesChanged || mcpFormEditConnectsChanged(previous, test) || (body.storedSecrets?.length ?? 0) > 0);
+ return {
+  key: saved.key,
+  test: reconnected ? test : undefined,
+  undo: undo?.kind === "edit" ? { token: undo.token, name: undo.name, path: undo.path, expiresInMs: undo.expiresInMs } : undefined,
+  orphans: mcpFormOrphanedSecrets(previous, listed),
+ };
+}
+
+/**
+ * Why a stored server cannot be opened in the form, in the panel's order:
+ * the scope's writes are off (or its folder untrusted), pi refuses the
+ * entry, it is a project override (the global entry's to change), it is not
+ * an object, or the validator did not check it; undefined when it can be.
+ */
+export type McpFormEditBlock = "write-block" | "invalid" | "override" | "not-object" | "unchecked";
+
+export function mcpFormEditBlock(server: McpServerInfo, block: McpWriteBlock | undefined): McpFormEditBlock | undefined {
+  if (block !== undefined) return "write-block";
+  if (server.invalidError !== undefined) return "invalid";
+  if (server.override) return "override";
+  if (server.notAnObject) return "not-object";
+  if (server.validated === false) return "unchecked";
+  return undefined;
+}
+
+/**
+ * Whether a refused or unanswered edit ends the editing: the entry changed
+ * under the form (`entry-changed`: what it shows is no longer what is
+ * stored, and the user edits again from the listing), or no answer came in
+ * time (the save may still land, and the listing must be read again).
+ * Any other refusal keeps the form and its notice, as a create's does.
+ */
+export function mcpFormFailureClosesEditor(failure: McpFormFailure): boolean {
+  if ("timedOut" in failure) return failure.timedOut === true;
+  return failure.reason === "entry-changed";
 }

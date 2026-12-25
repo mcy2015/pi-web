@@ -2,11 +2,13 @@
 
 import { useId, useMemo, type JSX, type ReactNode } from "react";
 import type { McpResponse, McpScope } from "@/lib/api-types";
+import type { Translate } from "@/lib/i18n/types";
 import { useI18n } from "@/hooks/useI18n";
 import { formProblems, type McpFormFieldProblem, type McpOAuthForm, type McpServerForm, type McpValueInput, type McpValueSource } from "@/lib/mcp-form";
 import type { McpSaveFailureBody } from "@/lib/mcp-form-route";
-import { KEYCHAIN_AUTH_SCHEMES, type KeychainAuthScheme } from "@/lib/mcp-secret-sources";
+import { KEYCHAIN_AUTH_SCHEMES, configFieldPath, type KeychainAuthScheme } from "@/lib/mcp-secret-sources";
 import { displayMcpPath, revealHiddenCharacters } from "@/lib/mcp-server-display";
+import { SECRET_MASK } from "@/lib/mcp-secrets";
 import styles from "./McpServerForm.module.css";
 import { MCP_EXPOSURE_OPTIONS, MCP_EXPOSURE_SHORT_KEYS } from "./mcp-config-helpers";
 import {
@@ -18,6 +20,7 @@ import {
   mcpFormFieldProblems,
   mcpFormFailureText,
   mcpFormPreviewRows,
+  mcpFormRenameWarning,
   mcpFormSubmitBlock,
   mcpFormTarget,
   removeMcpFormRow,
@@ -30,8 +33,11 @@ import {
   toSaveRequest,
   valueIsSecret,
   type McpFormFailure,
+  type McpFormKeptSource,
+  type McpFormPreviewRow,
   type McpFormProblemText,
   type McpFormStores,
+  type McpFormStoredValues,
   type McpFormUiRow,
   type McpFormUiState,
   type McpValueKind,
@@ -69,7 +75,19 @@ export interface McpServerFormViewProps {
   onCancel: () => void;
   /** Opens the trust dialog, for a project that needs a trust decision first. */
   onTrustProject?: () => void;
+  /** An edit: opens a kept row for input (the parent applies `replaceMcpFormRow()`); absent, the button does nothing. */
+  onReplaceRow?: (kind: McpValueKind, index: number) => void;
+  /** An edit: keeps a row marked for removal after all (the parent applies `restoreMcpFormRow()`); absent, the button does nothing. */
+  onRestoreRow?: (kind: McpValueKind, index: number) => void;
 }
+
+const noop = (): void => {};
+
+/** The option an edit's registration dropdown shows while it holds the entry's own choice, which the listing does not send. */
+const STORED_REGISTRATION = "__stored__";
+
+type MaskedField = McpFormStoredValues["maskedFields"][number];
+type OAuthMember = keyof NonNullable<McpFormStoredValues["oauth"]>;
 
 /**
  * Settings › MCP's form for a new server (plan §6.2), the pure view the add
@@ -80,6 +98,13 @@ export interface McpServerFormViewProps {
  * only what was typed into a password box. The pane keeps the state; where it
  * saves and why Add waits follow the paste pane's rules, through the same
  * helpers.
+ *
+ * Opened on a stored server (`state.mode === "edit"`, plan §6.3) the same
+ * view edits it: every box shows what the entry stores until the user types
+ * over it (only the typing goes into `form`), every value row starts as kept
+ * — named by where its value comes from, never the value — until the user
+ * replaces or removes it, and a member the listing sends no value for says
+ * so. The parent applies the row's replace and restore.
  */
 export function McpServerFormView({
   data,
@@ -94,17 +119,45 @@ export function McpServerFormView({
   onSubmit,
   onCancel,
   onTrustProject,
+  onReplaceRow = noop,
+  onRestoreRow = noop,
 }: McpServerFormViewProps): JSX.Element {
   const { t } = useI18n();
   const blockId = useId();
   const available = keychainAvailable(stores);
+  // An edit of a stored server: its boxes show what the entry stores, and only what the user types goes into `form`.
+  const editMode = state.mode === "edit";
+  const stored = state.stored;
   // A row whose source the user has not chosen follows the default for its name, with the keychain's availability as it is now.
   const current = useMemo(() => followSourceDefaults(state, available), [state, available]);
   const { form, scope } = current;
   const target = useMemo(() => mcpFormTarget(data, cwd, scope, t), [data, cwd, scope, t]);
   const block = useMemo(() => mcpFormSubmitBlock(current, { data, cwd, stores }), [current, data, cwd, stores]);
-  const problems = useMemo(() => formProblems(toFormPayload(current), { mode: "create", scope }), [current, scope]);
-  const preview = useMemo(() => mcpFormPreviewRows(current, t), [current, t]);
+  const problems = useMemo(() => formProblems(toFormPayload(current), { mode: current.mode ?? "create", scope }), [current, scope]);
+  const preview = useMemo(() => (editMode ? editPreviewRows(current, t) : mcpFormPreviewRows(current, t)), [editMode, current, t]);
+  // What each box shows: what the user typed, else what the entry stores.
+  const shown = {
+    command: form.command ?? stored?.command ?? "",
+    args: (form.args ?? stored?.args ?? []).join("\n"),
+    cwd: form.cwd ?? stored?.cwd ?? "",
+    url: form.url ?? stored?.url ?? "",
+    description: form.description ?? stored?.description ?? "",
+    timeout: form.timeout ?? stored?.timeout ?? "",
+    authProvider: form.authProvider ?? stored?.authProvider ?? "",
+  };
+  /** Whether a box shows a stored value the listing masked — typed into or not: as long as `•••` is still in what the box shows (the args box writes every line back, the mask included), saving replaces the whole value, and the line stays to say so. */
+  const masked = (field: MaskedField): boolean => {
+    if (!editMode || stored?.maskedFields.includes(field) !== true) return false;
+    const shownValue = shown[field];
+    return (Array.isArray(shownValue) ? shownValue.some((line) => line.includes(SECRET_MASK)) : shownValue.includes(SECRET_MASK));
+  };
+  /** Whether an OAuth member is the entry's own and not typed over: the listing names it without its value. */
+  const oauthStored = (member: OAuthMember): boolean => stored?.oauth?.[member] !== undefined && form.oauth?.[member] === undefined;
+  /** An OAuth member's box: empty and marked stored while it is the entry's, else what was typed. */
+  const oauthBox = (member: OAuthMember) => ({
+    value: oauthStored(member) ? "" : form.oauth?.[member] ?? "",
+    placeholder: oauthStored(member) ? t("mcpForm.edit.storedValue") : undefined,
+  });
   const change = (patch: Partial<McpFormUiState>) => onStateChange({ ...current, ...patch });
   const patchForm = (patch: Partial<McpServerForm>) => change({ form: { ...form, ...patch } });
   const patchOauth = (patch: Partial<McpOAuthForm>) => patchForm({ oauth: { ...(form.oauth ?? {}), ...patch } });
@@ -121,11 +174,15 @@ export function McpServerFormView({
     setValue: (value: McpValueInput) => change(setMcpFormRowValue(current, kind, index, value)),
     setSource: (source: McpValueSource) => change(setMcpFormRowSource(current, kind, index, source)),
     setScheme: (scheme: KeychainAuthScheme | undefined) => change(setMcpFormRowScheme(current, kind, index, scheme)),
-    remove: () => change(removeMcpFormRow(current, kind as "env" | "header", index)),
+    remove: () => change(removeMcpFormRow(current, kind, index)),
+    replace: () => onReplaceRow(kind, index),
+    restore: () => onRestoreRow(kind, index),
   });
   const stdio = form.transport === "stdio";
   const taken = block?.kind === "name-taken" ? block : undefined;
   const applySuggestedName = (name: string) => patchForm({ name });
+  // An edit's rename that signs the server out of OAuth: said under the name, a warning and not an error.
+  const renameWarning = mcpFormRenameWarning(state) ? state.editing : undefined;
   // The refusal itself; a save that timed out carries none, only the sentence under the notice.
   const refused: McpSaveFailureBody | null = failure && !("timedOut" in failure) ? failure : null;
   // A local const, so the narrowed name survives into the button's handler.
@@ -136,7 +193,8 @@ export function McpServerFormView({
 
   return (
     <ConfigDetailStack className="is-fill">
-      <ConfigDetailTitle>{t("mcp.add.title")}</ConfigDetailTitle>
+      {/* An edit's title is the pane's, where the add's [Paste | Form] switch stands. */}
+      {!editMode && <ConfigDetailTitle>{t("mcp.add.title")}</ConfigDetailTitle>}
 
       {/* Every field in one group, so a save on its way locks them all; the buttons below lock with `busy` on their own. */}
       <fieldset disabled={busy} className={styles.fields}>
@@ -144,8 +202,8 @@ export function McpServerFormView({
           value={scope}
           label={t("config.saveTo")}
           options={[
-            { value: "global", label: scopeLabel("global", t) },
-            { value: "project", label: scopeLabel("project", t), disabled: target.projectDisabled },
+            { value: "global", label: scopeLabel("global", t), disabled: editMode && scope !== "global" },
+            { value: "project", label: scopeLabel("project", t), disabled: editMode ? scope !== "project" : target.projectDisabled },
           ]}
           path={target.path === null ? "mcp.json" : displayMcpPath(target.path)}
           disabledReason={target.disabledReason}
@@ -168,6 +226,9 @@ export function McpServerFormView({
             invalid={block?.kind === "name" || taken !== undefined}
             onChange={(name) => patchForm({ name })}
           />
+          {renameWarning && (
+            <span className="mcp-config-line is-warning">{t("mcpForm.edit.renameOAuth", { name: renameWarning.name, next: form.name })}</span>
+          )}
         </ConfigField>
         {taken && (
           <span className="mcp-config-line">
@@ -196,7 +257,8 @@ export function McpServerFormView({
         {stdio ? (
           <>
             <ConfigField label={t("mcpForm.field.command")}>
-              <TextBox label={t("mcpForm.field.command")} value={form.command ?? ""} onChange={(command) => patchForm({ command })} />
+              <TextBox label={t("mcpForm.field.command")} value={shown.command} onChange={(command) => patchForm({ command })} />
+              {masked("command") && <span className="mcp-config-line is-warning">{t("mcpForm.edit.maskedValue")}</span>}
             </ConfigField>
             <ConfigField label={t("mcpForm.field.args")}>
               <textarea
@@ -205,12 +267,14 @@ export function McpServerFormView({
                 placeholder={t("mcpForm.field.argsHint")}
                 rows={3}
                 spellCheck={false}
-                value={(form.args ?? []).join("\n")}
+                value={shown.args}
                 onChange={(event) => patchForm({ args: event.target.value.split("\n") })}
               />
+              {masked("args") && <span className="mcp-config-line is-warning">{t("mcpForm.edit.maskedValue")}</span>}
             </ConfigField>
             <ConfigField label={t("mcpForm.field.cwd")}>
-              <TextBox label={t("mcpForm.field.cwd")} value={form.cwd ?? ""} onChange={(cwdValue) => patchForm({ cwd: cwdValue })} />
+              <TextBox label={t("mcpForm.field.cwd")} value={shown.cwd} onChange={(cwdValue) => patchForm({ cwd: cwdValue })} />
+              {masked("cwd") && <span className="mcp-config-line is-warning">{t("mcpForm.edit.maskedValue")}</span>}
             </ConfigField>
             <ValueList
               title={t("mcpForm.env")}
@@ -219,6 +283,7 @@ export function McpServerFormView({
               kind="env"
               stores={stores}
               available={available}
+              editMode={editMode}
               problems={problems}
               onAdd={() => change(addMcpFormRow(current, "env"))}
               handlers={rowHandlers}
@@ -227,7 +292,8 @@ export function McpServerFormView({
         ) : (
           <>
             <ConfigField label={t("mcpForm.field.url")}>
-              <TextBox label={t("mcpForm.field.url")} value={form.url ?? ""} onChange={(url) => patchForm({ url })} />
+              <TextBox label={t("mcpForm.field.url")} value={shown.url} onChange={(url) => patchForm({ url })} />
+              {masked("url") && <span className="mcp-config-line is-warning">{t("mcpForm.edit.maskedValue")}</span>}
             </ConfigField>
             <ValueList
               title={t("mcpForm.headers")}
@@ -236,6 +302,7 @@ export function McpServerFormView({
               kind="header"
               stores={stores}
               available={available}
+              editMode={editMode}
               problems={problems}
               onAdd={() => change(addMcpFormRow(current, "header"))}
               handlers={rowHandlers}
@@ -245,7 +312,7 @@ export function McpServerFormView({
               <ConfigField label={t("mcpForm.authProvider")}>
                 <TextBox
                   label={t("mcpForm.authProvider")}
-                  value={form.authProvider ?? ""}
+                  value={shown.authProvider}
                   placeholder={t("mcpForm.authProviderPlaceholder")}
                   invalid={scalarProblems("authProvider").length > 0}
                   onChange={(authProvider) => patchForm({ authProvider })}
@@ -256,7 +323,7 @@ export function McpServerFormView({
             <details className={styles.details}>
               <summary>{t("mcpForm.oauth")}</summary>
               <ConfigField label={t("mcpForm.oauth.clientId")}>
-                <TextBox label={t("mcpForm.oauth.clientId")} value={form.oauth?.clientId ?? ""} onChange={(clientId) => patchOauth({ clientId })} />
+                <TextBox label={t("mcpForm.oauth.clientId")} {...oauthBox("clientId")} onChange={(clientId) => patchOauth({ clientId })} />
               </ConfigField>
               <ConfigField label={t("mcpForm.oauth.clientSecret")}>
                 <ValueRowEditor
@@ -264,6 +331,7 @@ export function McpServerFormView({
                   ui={current.clientSecret}
                   index={0}
                   available={available}
+                  editMode={editMode}
                   problems={problems}
                   showHint
                   handlers={rowHandlers("oauth-client-secret", 0)}
@@ -274,7 +342,7 @@ export function McpServerFormView({
                   {({ invalid, describedBy }) => (
                     <TextBox
                       label={t("mcpForm.oauth.callbackPort")}
-                      value={form.oauth?.callbackPort ?? ""}
+                      {...oauthBox("callbackPort")}
                       inputMode="numeric"
                       invalid={invalid}
                       describedBy={describedBy}
@@ -284,24 +352,28 @@ export function McpServerFormView({
                 </WithProblems>
               </ConfigField>
               <ConfigField label={t("mcpForm.oauth.callbackUrl")}>
-                <TextBox label={t("mcpForm.oauth.callbackUrl")} value={form.oauth?.callbackUrl ?? ""} onChange={(callbackUrl) => patchOauth({ callbackUrl })} />
+                <TextBox label={t("mcpForm.oauth.callbackUrl")} {...oauthBox("callbackUrl")} onChange={(callbackUrl) => patchOauth({ callbackUrl })} />
               </ConfigField>
               <ConfigField label={t("mcpForm.oauth.scope")}>
-                <TextBox label={t("mcpForm.oauth.scope")} value={form.oauth?.scope ?? ""} onChange={(oauthScope) => patchOauth({ scope: oauthScope })} />
+                <TextBox label={t("mcpForm.oauth.scope")} {...oauthBox("scope")} onChange={(oauthScope) => patchOauth({ scope: oauthScope })} />
               </ConfigField>
               <ConfigField label={t("mcpForm.oauth.clientName")}>
-                <TextBox label={t("mcpForm.oauth.clientName")} value={form.oauth?.clientName ?? ""} onChange={(clientName) => patchOauth({ clientName })} />
+                <TextBox label={t("mcpForm.oauth.clientName")} {...oauthBox("clientName")} onChange={(clientName) => patchOauth({ clientName })} />
               </ConfigField>
               <ConfigField label={t("mcpForm.oauth.metadataUrl")}>
-                <TextBox label={t("mcpForm.oauth.metadataUrl")} value={form.oauth?.authServerMetadataUrl ?? ""} onChange={(authServerMetadataUrl) => patchOauth({ authServerMetadataUrl })} />
+                <TextBox label={t("mcpForm.oauth.metadataUrl")} {...oauthBox("authServerMetadataUrl")} onChange={(authServerMetadataUrl) => patchOauth({ authServerMetadataUrl })} />
               </ConfigField>
               <ConfigField label={t("mcpForm.oauth.registration")}>
                 <select
                   className={`mcp-add-input ${styles.select}`}
                   aria-label={t("mcpForm.oauth.registration")}
-                  value={form.oauth?.clientRegistration ?? "auto"}
-                  onChange={(event) => patchOauth({ clientRegistration: event.target.value as McpOAuthForm["clientRegistration"] })}
+                  value={oauthStored("clientRegistration") ? STORED_REGISTRATION : form.oauth?.clientRegistration ?? "auto"}
+                  onChange={(event) => {
+                    const { value } = event.target;
+                    if (value !== STORED_REGISTRATION) patchOauth({ clientRegistration: value as McpOAuthForm["clientRegistration"] });
+                  }}
                 >
+                  {oauthStored("clientRegistration") && <option value={STORED_REGISTRATION}>{t("mcpForm.edit.storedValue")}</option>}
                   <option value="auto">{t("mcpForm.oauth.registration.auto")}</option>
                   <option value="cimd">{t("mcpForm.oauth.registration.cimd")}</option>
                   <option value="dcr">{t("mcpForm.oauth.registration.dcr")}</option>
@@ -312,7 +384,7 @@ export function McpServerFormView({
         )}
 
         <ConfigField label={t("mcpForm.field.description")}>
-          <TextBox label={t("mcpForm.field.description")} value={form.description ?? ""} onChange={(description) => patchForm({ description })} />
+          <TextBox label={t("mcpForm.field.description")} value={shown.description} onChange={(description) => patchForm({ description })} />
         </ConfigField>
         <ConfigField label={t("mcpForm.field.enabled")}>
           <ConfigSwitch checked={form.enabled !== false} label={t("mcpForm.field.enabled")} onChange={(enabled) => patchForm({ enabled })} />
@@ -340,7 +412,7 @@ export function McpServerFormView({
               {({ invalid, describedBy }) => (
                 <TextBox
                   label={t("mcpForm.field.timeout")}
-                  value={form.timeout ?? ""}
+                  value={form.timeout ?? stored?.timeout ?? ""}
                   inputMode="numeric"
                   invalid={invalid}
                   describedBy={describedBy}
@@ -353,7 +425,7 @@ export function McpServerFormView({
             <select
               className={`mcp-add-input ${styles.select}`}
               aria-label={t("mcpForm.field.protocol")}
-              value={form.protocol ?? "auto"}
+              value={form.protocol ?? stored?.protocol ?? "auto"}
               onChange={(event) => patchForm({ protocol: event.target.value as "auto" | "2026-07-28" })}
             >
               <option value="auto">{t("mcpForm.field.protocolAuto")}</option>
@@ -384,15 +456,16 @@ export function McpServerFormView({
           aria-describedby={block ? blockId : undefined}
           onClick={submit}
         >
-          {busy ? t("mcp.add.adding") : target.trustFolder ? t("mcp.add.buttonTrust") : t("mcp.add.button")}
+          {editMode
+            ? t(busy ? "mcpForm.edit.saving" : "mcpForm.edit.save")
+            : busy ? t("mcp.add.adding") : target.trustFolder ? t("mcp.add.buttonTrust") : t("mcp.add.button")}
         </ConfigButton>
       </div>
       {block ? (
         <p id={blockId} className={`mcp-config-line ${block.kind === "scope" || block.kind === "file" ? "is-warning" : "is-dim"}`}>{submitBlockText(block, t)}</p>
       ) : (
-        <p className="mcp-config-line is-dim">{t("mcp.add.afterAdd")}</p>
+        <p className="mcp-config-line is-dim">{t(editMode ? "mcpForm.edit.afterSave" : "mcp.add.afterAdd")}</p>
       )}
-
       {failure && (
         <div role="alert" className="mcp-add-failure">
           <span className="mcp-config-line is-error">{t("mcp.add.failed")} {mcpFormFailureText(failure, t)}</span>
@@ -477,6 +550,10 @@ interface RowHandlers {
   setSource: (source: McpValueSource) => void;
   setScheme: (scheme: KeychainAuthScheme | undefined) => void;
   remove: () => void;
+  /** An edit: opens a kept row for input. */
+  replace: () => void;
+  /** An edit: keeps a row marked for removal after all. */
+  restore: () => void;
 }
 
 /**
@@ -491,6 +568,7 @@ function ValueList({
   kind,
   stores,
   available,
+  editMode,
   problems,
   onAdd,
   handlers,
@@ -501,6 +579,8 @@ function ValueList({
   kind: "env" | "header";
   stores: McpFormStores | null;
   available: boolean;
+  /** Whether the form edits a stored server. */
+  editMode: boolean;
   problems: readonly McpFormFieldProblem[];
   onAdd: () => void;
   /** The change handlers of the row at an index (`rowHandlers()` of the view). */
@@ -522,6 +602,7 @@ function ValueList({
               ui={ui}
               index={index}
               available={available}
+              editMode={editMode}
               problems={problems}
               showHint={firstKeychain === index}
               handlers={handlers(kind, index)}
@@ -544,12 +625,19 @@ function ValueList({
  * is one row of the OAuth block, with neither). An Authorization header read
  * from the keychain also says how it sends the secret. What is wrong with the
  * name or the value is said under each.
+ *
+ * An edit's stored row (`ui.edit`) is shown as loaded until the user replaces
+ * it: kept, with where its value comes from in the box's place, its name read-
+ * only (the entry holds the key) and Replace / Remove instead of the source;
+ * or marked for removal, dimmed, with Keep to take the mark back. A keychain
+ * row replaced but not typed into is told to keep the stored item.
  */
 function ValueRowEditor({
   kind,
   ui,
   index,
   available,
+  editMode,
   problems,
   showHint,
   handlers,
@@ -558,6 +646,8 @@ function ValueRowEditor({
   ui: McpFormUiRow;
   index: number;
   available: boolean;
+  /** Whether the form edits a stored server. */
+  editMode: boolean;
   problems: readonly McpFormFieldProblem[];
   /** Whether this row carries the keychain sentence for its list. */
   showHint: boolean;
@@ -566,9 +656,11 @@ function ValueRowEditor({
   const { t } = useI18n();
   const nameProblemsId = useId();
   const valueProblemsId = useId();
-  const { rename, setValue, setSource, setScheme, remove } = handlers;
+  const { rename, setValue, setSource, setScheme, remove, replace, restore } = handlers;
   const { key, value } = ui.row;
   const withName = kind !== "oauth-client-secret";
+  // An edit's stored row as loaded: kept or marked for removal; absent for a row typed into this form.
+  const storedRow = ui.edit;
   const prefix = kind === "oauth-client-secret" ? "oauth.clientSecret" : `${kind === "env" ? "env" : "headers"}[${index}]`;
   const own = problems.filter((problem) => problem.field === prefix || problem.field.startsWith(`${prefix}.`));
   // A row nobody has filled yet shows no problem: the empty "Add header" row is a starting point, not an error.
@@ -578,9 +670,12 @@ function ValueRowEditor({
   const valueTexts = mcpFormFieldProblems(shown.filter((problem) => !problem.field.startsWith(`${prefix}.key`)), t);
   const sendsScheme = defaultSchemeFor(kind, key) !== undefined && value.source === "keychain";
   const valueLabel = withName ? t("mcpForm.row.value") : t("mcpForm.oauth.clientSecret");
+  // A keychain row of an edit the user opened for input (replaced, or the source picked) but not typed into: empty keeps the item the entry references. A row nobody touched is not one: a new form's client secret follows the keychain by default.
+  const keepsStored = editMode && ui.replaced === true && value.source === "keychain" && (value.secret === undefined || value.secret === "");
+  const rowClass = withName ? styles.row : `${styles.row} ${styles.rowWithoutName}`;
 
   return (
-    <div className={withName ? styles.row : `${styles.row} ${styles.rowWithoutName}`}>
+    <div className={storedRow?.op === "remove" ? `${rowClass} ${styles.rowRemoved}` : rowClass}>
       {withName && (
         <div className={`${styles.cell} ${styles.name}`}>
           <input
@@ -588,6 +683,9 @@ function ValueRowEditor({
             type="text"
             aria-label={t("mcpForm.row.name")}
             value={key}
+            readOnly={storedRow !== undefined}
+            aria-readonly={storedRow !== undefined || undefined}
+            title={storedRow?.op === "keep" ? t("mcpForm.edit.nameReadOnly") : undefined}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
@@ -601,16 +699,31 @@ function ValueRowEditor({
         </div>
       )}
       <div className={`${styles.cell} ${styles.value}`}>
-        <ValueBox
-          kind={kind}
-          rowKey={key}
-          value={value}
-          carried={ui.carriedSecret}
-          label={valueLabel}
-          invalid={valueTexts.length > 0}
-          describedBy={valueTexts.length > 0 ? valueProblemsId : undefined}
-          onChange={setValue}
-        />
+        {storedRow?.op === "keep" ? (
+          <>
+            {(() => {
+              const kept = keptText(storedRow.kept, t);
+              return <span className={kept.warning ? `${styles.tag} ${styles.tagWarning}` : styles.tag}>{kept.text}</span>;
+            })()}
+            {withName && <span className="mcp-config-line is-dim">{t("mcpForm.edit.nameReadOnly")}</span>}
+          </>
+        ) : storedRow?.op === "remove" ? (
+          <span className="mcp-config-line is-dim">{t("mcpForm.edit.removedRow")}</span>
+        ) : (
+          <>
+            <ValueBox
+              kind={kind}
+              rowKey={key}
+              value={value}
+              carried={ui.carriedSecret}
+              label={valueLabel}
+              invalid={valueTexts.length > 0}
+              describedBy={valueTexts.length > 0 ? valueProblemsId : undefined}
+              onChange={setValue}
+            />
+            {keepsStored && <span className="mcp-config-line is-dim">{t("mcpForm.edit.emptyKeepsStored")}</span>}
+          </>
+        )}
         {valueTexts.length > 0 && (
           <span id={valueProblemsId} className="mcp-config-line is-error">{valueTexts.map((problem) => problem.text).join(" ")}</span>
         )}
@@ -632,22 +745,35 @@ function ValueRowEditor({
         )}
         {showHint && <span className="mcp-config-line is-dim">{t("mcpForm.source.keychainHint")}</span>}
       </div>
-      <div className={`${styles.cell} ${styles.source}`}>
-        <select
-          className={`mcp-add-input ${styles.select}`}
-          aria-label={t("mcpForm.row.source")}
-          value={value.source}
-          onChange={(event) => setSource(event.target.value as McpValueSource)}
-        >
-          <option value="keychain" disabled={!available} title={!available ? t("mcpForm.source.keychainUnavailable") : undefined}>
-            {t("mcpForm.source.keychain")}
-          </option>
-          <option value="literal">{t("mcpForm.source.literal")}</option>
-          <option value="env">{t("mcpForm.source.env")}</option>
-          <option value="command">{t("mcpForm.source.command")}</option>
-        </select>
-      </div>
-      {withName && (
+      {storedRow === undefined ? (
+        <div className={`${styles.cell} ${styles.source}`}>
+          <select
+            className={`mcp-add-input ${styles.select}`}
+            aria-label={t("mcpForm.row.source")}
+            value={value.source}
+            onChange={(event) => setSource(event.target.value as McpValueSource)}
+          >
+            <option value="keychain" disabled={!available} title={!available ? t("mcpForm.source.keychainUnavailable") : undefined}>
+              {t("mcpForm.source.keychain")}
+            </option>
+            <option value="literal">{t("mcpForm.source.literal")}</option>
+            <option value="env">{t("mcpForm.source.env")}</option>
+            <option value="command">{t("mcpForm.source.command")}</option>
+          </select>
+        </div>
+      ) : (
+        <div className={styles.rowActions}>
+          {storedRow.op === "keep" ? (
+            <>
+              <ConfigButton size="small" onClick={replace}>{t("mcpForm.edit.replace")}</ConfigButton>
+              <ConfigButton size="small" onClick={remove}>{t("mcpForm.edit.remove")}</ConfigButton>
+            </>
+          ) : (
+            <ConfigButton size="small" onClick={restore}>{t("mcpForm.edit.restoreRow")}</ConfigButton>
+          )}
+        </div>
+      )}
+      {withName && storedRow === undefined && (
         <button type="button" className={styles.remove} aria-label={t("mcpForm.row.remove")} title={t("mcpForm.row.remove")} onClick={remove}>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
@@ -726,4 +852,76 @@ function ValueBox({
       onChange={(event) => onChange({ source: "command", command: event.target.value })}
     />
   );
+}
+
+/** A kept row's value as the listing names where it comes from: the tag's text, and whether it is a warning — an env row whose variable Pi Web's environment does not set, which would connect with an empty value — rather than a plain tag. */
+function keptText(kept: McpFormKeptSource | undefined, t: Translate): { text: string; warning: boolean } {
+  switch (kept?.source) {
+    case "keychain": return {
+      text: kept.service !== undefined && kept.account !== undefined
+        ? t("mcpForm.tag.keychain", { service: kept.service, account: kept.account })
+        : t("mcpForm.edit.kept"),
+      warning: false,
+    };
+    case "keychain-custom": return { text: t("mcpForm.tag.keychainCustom"), warning: false };
+    case "env": return kept.variable !== undefined
+      ? { text: t(kept.unset === true ? "mcpForm.tag.variableUnset" : "mcpForm.tag.env", { variable: kept.variable }), warning: kept.unset === true }
+      : { text: t("mcpForm.edit.kept"), warning: false };
+    case "command": return { text: t("mcpForm.tag.command"), warning: false };
+    case "literal": return { text: t("mcpForm.tag.literal"), warning: false };
+    default: return { text: t("mcpForm.edit.kept"), warning: false };
+  }
+}
+
+/** What a kept or removed row's value holds as the preview helper lists it; nothing the user can type, and nothing it masks. */
+const PREVIEW_MARK = "\u0000";
+
+/**
+ * What an edit's save will write, through `mcpFormPreviewRows()`: the boxes
+ * as the page shows them (what was typed, else what the entry stores), and
+ * every kept or removed row in its place with its line, where the helper
+ * lists a set row's source. The helper reads set rows alone, so a stored row
+ * goes in as a command holding a marker and the marker is swapped for its
+ * line on the way out. A keychain row the user replaced but did not type a
+ * secret into goes in the same way: the route keeps the stored item for it,
+ * so no reference is previewed, only the line that says so.
+ */
+function editPreviewRows(state: McpFormUiState, t: Translate): McpFormPreviewRow[] {
+  const { form, stored } = state;
+  const lines = new Map<string, McpFormPreviewRow>();
+  /**
+   * The row as the preview helper lists it: a set row as it is; a kept or removed row as a marker swapped for its line on the way out; and a
+   * keychain row replaced but not typed into the same way — the route keeps the stored item for it, so no reference is previewed, only the line.
+   */
+  const marked = (kind: McpValueKind, ui: McpFormUiRow): McpFormUiRow => {
+    const label = configFieldPath(ui.row.key ? { kind, name: ui.row.key } : { kind });
+    let line: McpFormPreviewRow | undefined;
+    if (ui.edit?.op === "remove") {
+      line = { label, value: t("mcpForm.edit.removedRow"), tone: "dim" };
+    } else if (ui.edit?.op === "keep") {
+      const kept = keptText(ui.edit.kept, t);
+      line = { label, value: kept.text, tone: kept.warning ? "warning" : "dim" };
+    } else if (ui.replaced === true && ui.row.value.source === "keychain" && (ui.row.value.secret === undefined || ui.row.value.secret === "")) {
+      line = { label, value: t("mcpForm.edit.emptyKeepsStored"), tone: "dim" };
+    }
+    if (line === undefined) return ui;
+    const marker = `${PREVIEW_MARK}${lines.size}`;
+    lines.set(`!${marker}`, line);
+    return { ...ui, row: { ...ui.row, value: { source: "command", command: marker } } };
+  };
+  const merged: McpFormUiState = {
+    ...state,
+    form: {
+      ...form,
+      ...(form.command === undefined && stored?.command !== undefined ? { command: stored.command } : {}),
+      ...(form.args === undefined && stored?.args !== undefined ? { args: stored.args } : {}),
+      ...(form.cwd === undefined && stored?.cwd !== undefined ? { cwd: stored.cwd } : {}),
+      ...(form.url === undefined && stored?.url !== undefined ? { url: stored.url } : {}),
+      ...(form.authProvider === undefined && stored?.authProvider !== undefined ? { authProvider: stored.authProvider } : {}),
+    },
+  };
+  const previewState: McpFormUiState = form.transport === "stdio"
+    ? { ...merged, env: state.env.map((ui) => marked("env", ui)) }
+    : { ...merged, headers: state.headers.map((ui) => marked("header", ui)), clientSecret: marked("oauth-client-secret", state.clientSecret) };
+  return mcpFormPreviewRows(previewState, t).map((row) => lines.get(row.value) ?? row);
 }

@@ -155,6 +155,68 @@ test("each server shows its transport, what it would run or reach, and why it is
   assert.doesNotMatch(shown, /listed unchecked|declares no servers/);
 });
 
+test("a keychain item Pi Web wrote a reference to gets a line of its own, named by service and account; other sources get none", () => {
+  const line = (service, account) => messages["mcpForm.trust.keychain"].replace("{service}", service).replace("{account}", account);
+  const keychain = (kind, name, service, account) => ({ kind, name, source: "keychain", service, account });
+  const html = render(h(ProjectTrustMcpSection, {
+    listing: loaded({
+      servers: [
+        server({
+          name: "managed",
+          transport: "stdio",
+          command: "node",
+          args: ["server.js"],
+          commandFields: [{ kind: "env", name: "TOKEN" }, { kind: "env", name: "ACCOUNT" }, { kind: "header", name: "Authorization" }],
+          secretSources: [
+            { kind: "env", name: "TOKEN", source: "literal" },
+            keychain("env", "ACCOUNT", "pi-web.mcp.managed", "ACCOUNT"),
+            // The same item behind a second field: one line, not two.
+            keychain("header", "Authorization", "pi-web.mcp.managed", "ACCOUNT"),
+            keychain("env", "EXTRA", "pi-web.mcp.managed", "EXTRA"),
+          ],
+        }),
+        // No `secretSources`, a literal alone and the user's own command: no line.
+        server({ name: "none", transport: "stdio", command: "node", args: ["server.js"] }),
+        server({
+          name: "literal",
+          transport: "stdio",
+          command: "node",
+          args: ["server.js"],
+          secretSources: [{ kind: "env", name: "TOKEN", source: "literal" }],
+        }),
+        server({
+          name: "own",
+          transport: "stdio",
+          command: "node",
+          args: ["server.js"],
+          secretSources: [{ kind: "env", name: "TOKEN", source: "keychain-custom", service: "com.example", account: "me" }],
+        }),
+        // A refused entry never connects, so it never reads the item.
+        server({
+          name: "refused",
+          url: "https://legacy.example/sse",
+          invalidError: "not supported",
+          secretSources: [keychain("env", "TOKEN", "pi-web.mcp.refused", "TOKEN")],
+        }),
+      ],
+    }),
+  }));
+  const [managed, none, literal, own, refused] = html.split('<li class="project-trust-mcp-server">').slice(1);
+  // The same row as the shell-command warning it follows, once per item, in `secretSources` order.
+  const count = (markup, needle) => markup.split(needle).length - 1;
+  const accountLine = `<p class="project-trust-mcp-line is-warning">${line("pi-web.mcp.managed", "ACCOUNT")}</p>`;
+  const extraLine = `<p class="project-trust-mcp-line is-warning">${line("pi-web.mcp.managed", "EXTRA")}</p>`;
+  assert.equal(count(managed, accountLine), 1);
+  assert.equal(count(managed, extraLine), 1);
+  assert.ok(managed.indexOf(messages["mcp.server.commandFields"]) < managed.indexOf(accountLine));
+  assert.ok(managed.indexOf(accountLine) < managed.indexOf(extraLine));
+  assert.equal(text(managed), `managed stdio node server.js ${messages["mcp.server.commandFields"]} env TOKEN env ACCOUNT header Authorization`
+    + ` ${line("pi-web.mcp.managed", "ACCOUNT")} ${line("pi-web.mcp.managed", "EXTRA")}`);
+  for (const item of [none, literal, own, refused]) assert.doesNotMatch(item, /login keychain/, "no keychain line in this entry");
+  assert.equal(text(none), "none stdio node server.js");
+  assert.equal(text(own), "own stdio node server.js");
+});
+
 test("hidden characters in what an entry names are shown escaped, with a warning", () => {
   const html = render(h(ProjectTrustMcpSection, {
     listing: loaded({

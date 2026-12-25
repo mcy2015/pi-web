@@ -1,6 +1,6 @@
 # pi-web Settings › MCP：表单式直接配置 + 密钥安全存储（设计方案）
 
-状态：**v2 定稿（2026-12-25；一轮独立审核后修订，四个待拍板点已由用户决定，见 §13）。实施进度：M1 后端地基、M2 保存路由（`POST /api/mcp { action: "save" }` + fork-local `/api/mcp/form` 的 undo / forget / stores）、M3 表单新增（`McpServerFormView` + helpers + client + `McpAddPane`，经一轮审核后跟进修复）已完成（2026-12-25；实施决定见 §6.1 末尾、§6.2 末尾与 §8 末尾），M4 起未开工。**来源：会话 `01a2ab0a`（给 pi-web 接 Strata Hub MCP）暴露的问题。
+状态：**v2 定稿（2026-12-25；一轮独立审核后修订，四个待拍板点已由用户决定，见 §13）。实施进度：M1–M4 已完成（2026-12-25；实施决定见 §6.1、§6.2、§6.3 末尾与 §8 末尾），M5 文档与收尾已随 M4 落地，后续可选项见 §10。**来源：会话 `01a2ab0a`（给 pi-web 接 Strata Hub MCP）暴露的问题。
 范围：fork `mcy2015/pi-web` `personal/main`（HEAD `6e0f2d14`，pi 1.11.0）。本文只做设计；实施按 §10 拆分，每段独立验证。
 
 **v2 相对 v1 的修订（独立审核结论，已逐条核实）**
@@ -258,6 +258,20 @@ type ValueInput =
   - 列表不显示值的键（`timeout` / `protocol` / `type` / `oauth` 的成员，见 §7 新增的 `oauthNames`）：显示「已存储（值不显示）」，不动则 `keep`。
 - 保存：只发改过的行，其余 `keep`；服务端在锁内合并（§5.3），`configKey` 不一致 → `entry-changed`（「条目在加载后被改过，请刷新后重试」）。
 - 保存成功 → 选中该行 → 若连接字段变了自动 Test 一次（只改描述 / 开关不测）→ 60 s 内可 Undo 回到旧条目。
+
+- **M4 实施决定（2026-12-25）**：
+  - 入口：`mcpFormEditBlock()` 按面板顺序给出五种拒绝——`write-block`（该作用域写入被关：MCP 关、文件夹不受信任、trust store 读不出）、`invalid`（pi 拒绝该条目）、`override`（项目 override 行改的是全局条目，继续用开关 / exposure / Remove）、`not-object`、`unchecked`（`validated: false`）；都没有才在详情头部 Test 旁显示 Edit。选中别的行、打开 Add、Refresh、Remove、删除的 Undo 成功都会关掉编辑器。
+  - 行语义：已存行以 `keep` 开始，名称只读（要改名就 Remove 再加一行）；`Replace…` 从已存来源起手（钥匙串行保留 keychain 来源与 Authorization 的 scheme，env 行空变量框，command 行空命令框，其余空明文），并打 `replaced` 标记——此后钥匙串框留空 = 保留已存条目（发 `{source:"keychain"}` 不带 `secret`，只有输入了新 secret 才是轮换）；`Remove` 只是标记（"Will be removed on save"，Keep 可恢复），行留在列表里，保存时发 `{op:"remove"}`；本表单新加的行 Remove 则直接去掉。Save to 开关保留显示路径，另一作用域禁用（编辑保存在条目所在处，不带 `trustFolder`）。改名时若已登录 OAuth 或存有 OAuth 状态，在名称下警告（凭据按名字保存，工具名随之变 `mcp__<new>__`）。
+  - 保存后（`formEditedPlan()`，在 `components/mcp-server-form-helpers.ts` 与 `mcpFormSavedPlan()` 并列；审核跟进 B 把它从 `McpConfig.tsx` 移出，上游文件只剩注册点）：应答的 overview 替换列表并选中新名下的行（焦点过去）；满足任一条件才 Test 一次——请求里有连接相关的值变化（`onEdited` 第三参 `valuesChanged` = `mcpFormEditValuesChanged(request.form)`，覆盖轮换与同来源替换，这些列表看不出差别）、列表可见的连接字段变化（`mcpFormEditConnectsChanged()`：URL / 命令行 / cwd / env、header、OAuth 成员 / authProvider / 任何值的来源与条目）、或本次写过钥匙串项（`storedSecrets` 非空）——且 `mcpTestBlock()` 不拦；应答里的 `undo.kind === "edit"` 变成编辑自己的 Undo 通知（走 `/api/mcp/form`，60 s），不走上游的 `runAction`；孤儿 = 前后 `secretSources` 托管项（`keychain` 且 service / account 齐全）之差，以 `edited` 来源进「已保留」通知，可「忘记」。表单不重置（面板直接关掉它）。
+  - 失败：只有 `entry-changed` 与超时关闭编辑器（`mcpFormFailureClosesEditor()`），其它拒绝与新增一样保留表单和提示；两种情况都重新加载列表。Cancel 关闭并把焦点送回该行，不切模式、不记模式。
+  - 详情页：Env / Headers 每个名字一行「chip + 来源标签」（`McpNamesWithSources`，取代上游的 `McpNameList`）：keychain → `Keychain › service › account`，keychain-custom → `Keychain (your own command)`，env → `From VAR`（全局条目且 `hostUnsetVariables` 含它 → 警告「未在 Pi Web 的环境里设置」），literal → `In plain text, in mcp.json`，command → `From a shell command (see the file)`；列表没报来源的不显示标签。
+  - 事实行：仅**全局**条目且 `commandFields` 全是带全名的托管钥匙串引用时，用「Read from the login keychain at each connection: …」替换通用警告文案；后面的 chips 与 Status 行的 `mcp.test.serial` 都保留。项目条目保留警告（审核 M5）。
+  - 解析失败句：只在 Status 行显示 **Test 的**错误（`status.origin === "test"`）且文案是 SDK 对失败 `!command` 的措辞（`Failed to resolve … from shell command`）时，在该错误行后每个托管项一行「无法从登录钥匙串读取 …」；会话的报告、其它错误、无托管项的条目都不显示。只在展示层补，不动 `lib/mcp-test.ts`。
+  - Remove 成功后把条目的托管项以 `removed` 来源加进「已保留」通知并记下条目的 key（Undo 能恢复引用）；删除的 Undo 成功时只清被恢复那台服务器的 `removed` 项（Remove A → Remove B → Undo B 不动 A 的；应答没说是哪台时才整来源清）；编辑自己的 Undo 成功时清掉 `edited` 通知（旧条目放回后重新引用它们，Forget 只会 409）。每个条目带「忘记」，忘记失败用文案说明（`secret-in-use` 带引用名 / `secret-missing` / `secret-not-managed`）并可重试。编辑 Undo / Forget 在途不置 `busy`（已知，服务端文件锁兜底）。
+  - 不变量：GET 不解析、不运行；通知只带名字（`service › account`、token），从不带值；forget 请求带面板的 `cwd`，让引用扫描覆盖项目文件（否则项目条目还在读的条目可能被忘记），且永不 abort。
+  - 信任对话框：`commandFields` 行之后每个托管项一行（§7），同一行结构，去重，被拒条目不显示（注册点 6 行，`ProjectTrustDialog.tsx`）。
+  - 未覆盖：编辑态与钥匙串轮换的浏览器冒烟待跑（冒烟不碰钥匙串行）。
+  - 删除上游 `McpNameList`（唯一调用方被 `McpNamesWithSources` 取代，留着是 `no-unused-vars` warning）——M4 唯一一处上游删除。
 
 ### 6.4 粘贴面板（不改）
 

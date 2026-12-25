@@ -13,14 +13,23 @@ const {
   formOutcomeActions,
   isMcpFormFieldProblems,
   keychainAvailable,
+  mcpFormEditBlock,
+  mcpFormEditConnectsChanged,
+  mcpFormEditValuesChanged,
+  mcpFormFailureClosesEditor,
   mcpFormFailureText,
   mcpFormFieldProblems,
+  mcpFormOrphanedSecrets,
   mcpFormPreviewRows,
   mcpFormRefusalKey,
+  mcpFormRenameWarning,
   mcpFormSubmitBlock,
   mcpFormTarget,
+  mcpFormUiFromServer,
   removeMcpFormRow,
   renameMcpFormRow,
+  replaceMcpFormRow,
+  restoreMcpFormRow,
   setMcpFormRowScheme,
   setMcpFormRowSource,
   setMcpFormRowValue,
@@ -31,6 +40,7 @@ const {
   valueIsSecret,
 } = await jiti.import("./mcp-server-form-helpers.ts");
 const { SECRET_MASK } = await jiti.import("@/lib/mcp-secrets.ts");
+const { formProblems } = await jiti.import("@/lib/mcp-form.ts");
 const { translateMessage } = await jiti.import("@/lib/i18n/format.ts");
 const { getLocalePlugin, getSupportedLocales } = await jiti.import("@/lib/i18n/registry.ts");
 
@@ -467,13 +477,14 @@ test("the line under Add is a message the packs have, with its fields filled in"
     { kind: "mcp-off" }, { kind: "name" }, { kind: "name-taken", name: "docs", suggestedName: "docs-2", path: globalFile.path },
     { kind: "transport", transport: "stdio" }, { kind: "transport", transport: "http" },
     { kind: "keychain", fields: ["env.API_KEY"] }, { kind: "keychain" }, { kind: "store-loading" }, { kind: "fields", count: 3 },
+    { kind: "masked-value", fields: ["args", "url"] },
     { kind: "scope", block: { kind: "project-untrusted", trustable: true } }, { kind: "scope" },
     { kind: "file", path: globalFile.path, reason: "unparsable" }, { kind: "file" },
   ];
   const keys = {
     "mcp-off": "mcp.reason.mcp-off", name: "mcpForm.blocked.name", "name-taken": "mcp.add.nameTaken",
     "transport:stdio": "mcpForm.blocked.command", "transport:http": "mcpForm.blocked.url",
-    keychain: "mcpForm.blocked.keychain", "store-loading": "mcpForm.blocked.storeLoading", fields: "mcpForm.blocked.fields",
+    keychain: "mcpForm.blocked.keychain", "store-loading": "mcpForm.blocked.storeLoading", fields: "mcpForm.blocked.fields", "masked-value": "mcpForm.blocked.maskedValue",
     "scope:block": "mcp.add.projectBlocked.project-untrusted", "scope:none": "mcp.add.projectBlocked.project-untrusted",
     file: "mcp.add.projectBlocked.file-problem",
   };
@@ -492,6 +503,7 @@ test("the line under Add is a message the packs have, with its fields filled in"
   assert.equal(submitBlockText({ kind: "store-loading" }, t), "Checking the login keychain…");
   assert.equal(submitBlockText({ kind: "keychain", fields: ["env.API_KEY", "headers.Authorization"] }, t), "The login keychain is not available here; choose another source for env.API_KEY, headers.Authorization");
   assert.equal(submitBlockText({ kind: "keychain" }, t), "The login keychain is not available here; choose another source for ");
+  assert.equal(submitBlockText({ kind: "masked-value", fields: ["args", "url"] }, t), "A value still holds a hidden part; type it in full to replace it");
   assert.equal(submitBlockText({ kind: "fields", count: 3 }, t), "Fix the 3 highlighted fields");
   assert.equal(submitBlockText({ kind: "name-taken", name: "docs", suggestedName: "docs-2", path: globalFile.path }, t), "~/.pi/agent/mcp.json already has a server named docs.");
   assert.equal(submitBlockText({ kind: "name-taken", name: "docs", suggestedName: "docs-2" }, t), "mcp.json already has a server named docs.", "no file: the bare name");
@@ -823,4 +835,469 @@ test("what the pane does with a save's answer: the overview to the panel on succ
   assert.deepEqual(formOutcomeActions({ ok: false, failure: { error: "already", reason: "name-taken", name: "docs", suggestedName: "docs-2" }, status: 409, timedOut: false }), { failed: true });
   // A timeout: the same reload, and no trust — there was no answer to carry one.
   assert.deepEqual(formOutcomeActions({ ok: false, failure: { error: "POST /api/mcp did not answer within 15000 ms", reason: "internal" }, status: 0, timedOut: true }), { failed: true });
+});
+
+// ---------------------------------------------------------------------------
+// An edit of a stored server (plan §6.3)
+
+/** A value with a hidden part, as the listing masks it. */
+const maskedUrl = "https://user:•••@docs.example.com/mcp";
+const keychainSource = (kind, name, extra = {}) => ({ kind, ...(name === undefined ? {} : { name }), source: "keychain", service: "pi-web.mcp.docs.7f3a2c", account: name === undefined ? "oauth.clientSecret" : `${kind === "header" ? "headers" : kind}.${name}`, ...extra });
+
+test("the form opens on a stored local server with every row kept and its source named, the scalars kept for display, and the switches in the form", () => {
+  const server = listedServer("global", globalFile.path, {
+    transport: "stdio", command: "/usr/bin/npx", args: ["-y", "pkg"], cwd: "/work", description: "Docs", timeout: 30, protocol: "2026-07-28",
+    envNames: ["API_KEY", "LOG_LEVEL"],
+    secretSources: [keychainSource("env", "API_KEY"), { kind: "env", name: "LOG_LEVEL", source: "literal" }],
+  });
+  const state = mcpFormUiFromServer(server);
+  assert.equal(state.scope, "global");
+  assert.equal(state.mode, "edit");
+  assert.deepEqual(state.editing, { scope: "global", name: "docs", configKey: "k", signedIn: false, oauthStateStored: false });
+  // The form is the draft: the name, the transport, and the switches, which are always sent; every other box is `form.x ?? stored.x`.
+  assert.deepEqual(state.form, { name: "docs", transport: "stdio", enabled: true, exposure: "codemode" });
+  assert.deepEqual(state.env, [
+    { key: "r1", sourceTouched: false, row: { key: "API_KEY", op: "set", value: { source: "literal", text: "" } }, edit: { op: "keep", kept: { source: "keychain", service: "pi-web.mcp.docs.7f3a2c", account: "env.API_KEY" } } },
+    { key: "r2", sourceTouched: false, row: { key: "LOG_LEVEL", op: "set", value: { source: "literal", text: "" } }, edit: { op: "keep", kept: { source: "literal" } } },
+  ]);
+  assert.deepEqual(state.headers, []);
+  assert.deepEqual(state.clientSecret, emptyMcpFormUi("global").clientSecret, "no client secret stored: the create's untouched, empty row");
+  assert.deepEqual(state.stored, { command: "/usr/bin/npx", args: ["-y", "pkg"], cwd: "/work", description: "Docs", timeout: "30", protocol: "2026-07-28", maskedFields: [] });
+  // The transport is the listing's; without one, a URL means remote, as the route reads it.
+  assert.equal(mcpFormUiFromServer(listedServer("global", globalFile.path, { url: "https://x" })).form.transport, "http");
+  assert.equal(mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: "https://x" })).form.transport, "http");
+  assert.equal(mcpFormUiFromServer(listedServer("global", globalFile.path)).form.transport, "stdio");
+  // The exposure as stored (Code mode when the entry has none); a disabled server is off in the form.
+  assert.equal(mcpFormUiFromServer(listedServer("global", globalFile.path, { exposure: "direct" })).form.exposure, "direct");
+  assert.equal(mcpFormUiFromServer(listedServer("global", globalFile.path, { enabled: false })).form.enabled, false);
+  // A row the listing has no source for (a value that is not a string) is kept, with nothing to say about where it comes from.
+  const unnamed = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "stdio", command: "npx", envNames: ["A"] }));
+  assert.deepEqual(unnamed.env[0].edit, { op: "keep" });
+  assert.deepEqual(unnamed.stored, { command: "npx", maskedFields: [] });
+});
+
+test("a stored remote server: the client secret kept when the entry has one, the OAuth members as placeholders, the masked values marked, a header's source matched whatever its case", () => {
+  const server = listedServer("global", globalFile.path, {
+    transport: "http", url: maskedUrl, masked: true, authProvider: "github-copilot", description: "",
+    headerNames: ["authorization", "X-Trace"], usesOAuth: true, signedIn: true, oauthStateStored: true,
+    oauthNames: ["clientId", "clientSecret", "callbackPort", "unknownMember"],
+    secretSources: [
+      keychainSource("header", "Authorization", { scheme: "Bearer" }),
+      { kind: "header", name: "X-Trace", source: "command" },
+      { kind: "oauth-client-secret", source: "literal" },
+    ],
+  });
+  const state = mcpFormUiFromServer(server);
+  assert.deepEqual(state.form, { name: "docs", transport: "http", enabled: true, exposure: "codemode" });
+  assert.deepEqual(state.env, []);
+  assert.deepEqual(state.headers, [
+    { key: "r1", sourceTouched: false, row: { key: "authorization", op: "set", value: { source: "literal", text: "" } }, edit: { op: "keep", kept: { source: "keychain", service: "pi-web.mcp.docs.7f3a2c", account: "headers.Authorization", scheme: "Bearer" } } },
+    { key: "r2", sourceTouched: false, row: { key: "X-Trace", op: "set", value: { source: "literal", text: "" } }, edit: { op: "keep", kept: { source: "command" } } },
+  ]);
+  assert.deepEqual(state.clientSecret, { key: "", sourceTouched: false, row: { key: "", op: "set", value: { source: "literal", text: "" } }, edit: { op: "keep", kept: { source: "literal" } } });
+  // The listing gives the OAuth members, not their values: the form's members as placeholders, `clientSecret` a row of its own, a member the form has no box for left to the entry.
+  assert.deepEqual(state.stored, { url: maskedUrl, description: "", authProvider: "github-copilot", oauth: { clientId: "", callbackPort: "" }, maskedFields: ["url"] });
+  assert.deepEqual(state.editing, { scope: "global", name: "docs", configKey: "k", signedIn: true, oauthStateStored: true });
+  // A project entry is edited in its project.
+  assert.equal(mcpFormUiFromServer(listedServer("project", projectFile.path, { transport: "http", url: "https://x" })).editing.scope, "project");
+});
+
+test("a value the listing masked is marked where it is, and only there", () => {
+  const masked = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "stdio", command: `token=${SECRET_MASK}`, args: ["-y", `--pass=${SECRET_MASK}`, "pkg"], cwd: `/Users/${SECRET_MASK}/work`, masked: true,
+  }));
+  assert.deepEqual(masked.stored.maskedFields, ["command", "args", "cwd"]);
+  const partly = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "stdio", command: "npx", args: ["-y", `--pass=${SECRET_MASK}`], masked: true }));
+  assert.deepEqual(partly.stored.maskedFields, ["args"]);
+  assert.deepEqual(partly.stored.args, ["-y", `--pass=${SECRET_MASK}`], "the masked text itself is what is shown");
+});
+
+test("replacing a kept row opens it for input from its stored source's start, and the form's defaults leave a kept row alone", () => {
+  const state = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "stdio", command: "npx", envNames: ["API_KEY", "TOKEN", "TRACE", "LEVEL", "AUTHORIZATION"],
+    secretSources: [
+      keychainSource("env", "API_KEY"),
+      { kind: "env", name: "TOKEN", source: "env" },
+      { kind: "env", name: "TRACE", source: "command" },
+      { kind: "env", name: "LEVEL", source: "literal" },
+      { kind: "env", name: "AUTHORIZATION", source: "keychain-custom", service: "login", account: "mine" },
+    ],
+  }));
+  // The keychain keeps its item until a secret is typed (a rotation: no secret means keep); a variable or a command starts empty; the rest as literal text.
+  const replaced = state.env.reduce((s, _, index) => replaceMcpFormRow(s, "env", index), state);
+  assert.deepEqual(replaced.env.map((ui) => ui.row.value), [
+    { source: "keychain" }, { source: "env", variable: "" }, { source: "command", command: "" }, { source: "literal", text: "" }, { source: "literal", text: "" },
+  ]);
+  assert.deepEqual(replaced.env.map((ui) => ui.key), ["r1", "r2", "r3", "r4", "r5"], "the ids stay");
+  assert.deepEqual(replaced.env.map((ui) => ui.row.key), ["API_KEY", "TOKEN", "TRACE", "LEVEL", "AUTHORIZATION"], "the names stay");
+  assert.ok(replaced.env.every((ui) => ui.sourceTouched === true && !("edit" in ui) && !("carriedSecret" in ui)), "the form's own from here on, nothing carried");
+  assert.deepEqual(toFormPayload(replaced).env, [
+    { key: "API_KEY", op: "set", value: { source: "keychain" } },
+    { key: "TOKEN", op: "set", value: { source: "env", variable: "" } },
+    { key: "TRACE", op: "set", value: { source: "command", command: "" } },
+    { key: "LEVEL", op: "set", value: { source: "literal", text: "" } },
+    { key: "AUTHORIZATION", op: "set", value: { source: "literal", text: "" } },
+  ]);
+  // A keychain row keeps the scheme its reference sent, else takes an Authorization header's default; any other header sends the secret alone.
+  const http = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "http", url: "https://x", headerNames: ["Authorization", "X-Auth"],
+    secretSources: [keychainSource("header", "Authorization", { scheme: "Basic" }), keychainSource("header", "X-Auth", { scheme: "Bearer" })],
+  }));
+  assert.deepEqual(replaceMcpFormRow(http, "header", 0).headers[0].row.value, { source: "keychain", scheme: "Basic" }, "as stored");
+  assert.deepEqual(replaceMcpFormRow(http, "header", 1).headers[1].row.value, { source: "keychain" }, "a scheme belongs to an Authorization header alone, even one the reference stored: the route keeps the reference's own on a rotation");
+  assert.deepEqual(formProblems(toFormPayload(replaceMcpFormRow(http, "header", 1)), { mode: "edit", scope: "global" }), []);
+  assert.deepEqual(replaceMcpFormRow(http, "header", 1).headers[0].edit, { op: "keep", kept: { source: "keychain", service: "pi-web.mcp.docs.7f3a2c", account: "headers.Authorization", scheme: "Basic" } }, "the other row untouched");
+  const plain = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: "https://x", headerNames: ["Authorization"], secretSources: [keychainSource("header", "Authorization")] }));
+  assert.deepEqual(replaceMcpFormRow(plain, "header", 0).headers[0].row.value, { source: "keychain", scheme: "Bearer" }, "the default for the header");
+  // The client secret is a list of one.
+  const secret = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: "https://x", oauthNames: ["clientSecret"], secretSources: [keychainSource("oauth-client-secret")] }));
+  assert.deepEqual(replaceMcpFormRow(secret, "oauth-client-secret", 0).clientSecret, { key: "", sourceTouched: true, replaced: true, row: { key: "", op: "set", value: { source: "keychain" } } }, "marked as replaced, so an empty keychain box keeps the stored item");
+  // A row that is not kept is returned as it is; an index that is not there changes nothing.
+  assert.equal(replaceMcpFormRow(replaced, "env", 0), replaced);
+  assert.equal(replaceMcpFormRow(state, "env", 9), state);
+  // Once replaced, the row is the form's own: the source follows the user, the value box is the keychain's, and a typed secret makes it a rotation.
+  const rotated = setMcpFormRowValue(replaceMcpFormRow(secret, "oauth-client-secret", 0), "oauth-client-secret", 0, { source: "keychain", secret: "new" });
+  assert.deepEqual(toFormPayload(rotated).oauth, { clientSecret: { op: "set", value: { source: "keychain", secret: "new" } } });
+  assert.equal(valueIsSecret("env", "API_KEY", replaced.env[0].row.value), true);
+  // The defaults are not re-followed onto a kept row: a secret's name does not turn its placeholder into a keychain value.
+  // (The client secret of a local server is the create's empty row, and follows the store as before; it is never sent for a local server.)
+  assert.ok(followSourceDefaults(state, true).env.every((ui, at) => ui === state.env[at]), "the kept rows are the same objects");
+  assert.equal(followSourceDefaults(secret, true), secret, "the client secret too");
+});
+
+test("removing a stored row marks it for the save instead of dropping it, and Keep takes the mark back", () => {
+  const state = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "stdio", command: "npx", envNames: ["A", "B"], secretSources: [keychainSource("env", "A"), { kind: "env", name: "B", source: "literal" }],
+  }));
+  const removed = removeMcpFormRow(state, "env", 0);
+  assert.deepEqual(removed.env.map((ui) => ui.key), ["r1", "r2"], "the row stays in the list");
+  assert.deepEqual(removed.env[0].edit, { op: "remove", kept: { source: "keychain", service: "pi-web.mcp.docs.7f3a2c", account: "env.A" } }, "where the value comes from stays, to say what the keychain keeps");
+  assert.deepEqual(removed.env[0].row, state.env[0].row, "nothing to send but the op");
+  assert.equal(removeMcpFormRow(removed, "env", 0), removed, "removing again changes nothing");
+  assert.deepEqual(toFormPayload(removed).env, [{ key: "A", op: "remove" }, { key: "B", op: "keep" }]);
+  const restored = restoreMcpFormRow(removed, "env", 0);
+  assert.deepEqual(restored.env[0].edit, { op: "keep", kept: { source: "keychain", service: "pi-web.mcp.docs.7f3a2c", account: "env.A" } });
+  assert.equal(restoreMcpFormRow(state, "env", 0), state, "a kept row is kept already");
+  assert.equal(restoreMcpFormRow(removed, "env", 5), removed);
+  assert.deepEqual(toFormPayload(restored).env, [{ key: "A", op: "keep" }, { key: "B", op: "keep" }]);
+  // The client secret too, as the list of one it is.
+  const secret = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: "https://x", oauthNames: ["clientSecret"], secretSources: [keychainSource("oauth-client-secret")] }));
+  assert.deepEqual(toFormPayload(removeMcpFormRow(secret, "oauth-client-secret", 0)).oauth, { clientSecret: { op: "remove" } });
+  assert.deepEqual(toFormPayload(restoreMcpFormRow(removeMcpFormRow(secret, "oauth-client-secret", 0), "oauth-client-secret", 0)).oauth, { clientSecret: { op: "keep" } });
+  // A row typed into the form is dropped, as in a create.
+  assert.deepEqual(removeMcpFormRow(addMcpFormRow(state, "env"), "env", 2).env.map((ui) => ui.key), ["r1", "r2"]);
+});
+
+test("a stored row keeps the name it was loaded with, kept or marked for removal; once replaced it is the form's own", () => {
+  const state = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "stdio", command: "npx", envNames: ["A"], secretSources: [{ kind: "env", name: "A", source: "literal" }] }));
+  assert.equal(renameMcpFormRow(state, "env", 0, "B", true), state, "kept: the same object");
+  const removed = removeMcpFormRow(state, "env", 0);
+  assert.equal(renameMcpFormRow(removed, "env", 0, "B", true), removed, "removed too: its key is the one the entry is to lose");
+  assert.equal(renameMcpFormRow(replaceMcpFormRow(state, "env", 0), "env", 0, "B", true).env[0].row.key, "B", "replaced: typed over");
+});
+
+test("an edit sends what the user typed and nothing for a box left as stored; the switches always", () => {
+  const state = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "stdio", command: "npx", args: ["-y", "pkg"], cwd: "/work", description: "Docs", timeout: 30, protocol: "auto",
+    envNames: ["A"], secretSources: [{ kind: "env", name: "A", source: "literal" }],
+  }));
+  // Nothing typed: the name, the transport, the switches, and every row as keep. The command, the arguments, the working directory and the description are in `stored`, not the payload.
+  assert.deepEqual(toFormPayload(state), { name: "docs", transport: "stdio", enabled: true, exposure: "codemode", env: [{ key: "A", op: "keep" }] });
+  const typed = (form) => ({ ...state, form: { ...state.form, ...form } });
+  // Only the description changed: only the description is sent; the command is not in the payload.
+  assert.deepEqual(toFormPayload(typed({ description: "New" })), { name: "docs", transport: "stdio", enabled: true, exposure: "codemode", env: [{ key: "A", op: "keep" }], description: "New" });
+  assert.equal("command" in toFormPayload(state), false);
+  // An emptied box removes its key (`""` goes, where a create sends nothing); a default restores it.
+  assert.deepEqual(toFormPayload(typed({ cwd: "", description: "", timeout: "", protocol: "auto" })), {
+    name: "docs", transport: "stdio", enabled: true, exposure: "codemode", cwd: "", env: [{ key: "A", op: "keep" }], description: "", timeout: "", protocol: "auto",
+  });
+  assert.deepEqual(toFormPayload(typed({ protocol: "" })), { name: "docs", transport: "stdio", enabled: true, exposure: "codemode", env: [{ key: "A", op: "keep" }], protocol: "" });
+  // The command and the arguments as typed, an empty line none; the arguments emptied remove the key.
+  assert.deepEqual(toFormPayload(typed({ command: "node", args: ["", "x", ""] })), { name: "docs", transport: "stdio", enabled: true, exposure: "codemode", command: "node", args: ["x"], env: [{ key: "A", op: "keep" }] });
+  assert.deepEqual(toFormPayload(typed({ args: [""] })).args, []);
+  // The switches off the default are sent as the user set them.
+  assert.deepEqual(toFormPayload(typed({ enabled: false, exposure: "direct" })), { name: "docs", transport: "stdio", enabled: false, exposure: "direct", env: [{ key: "A", op: "keep" }] });
+  // A remote server: the URL kept until typed over, an OAuth member as typed, the registration's default sent to remove its key, the provider only globally, `""` removing it.
+  const http = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "http", url: maskedUrl, authProvider: "gh", oauthNames: ["clientId", "clientRegistration", "clientSecret"],
+    secretSources: [{ kind: "oauth-client-secret", source: "literal" }],
+  }));
+  assert.deepEqual(toFormPayload(http), { name: "docs", transport: "http", enabled: true, exposure: "codemode", oauth: { clientSecret: { op: "keep" } } });
+  const httpTyped = (form) => ({ ...http, form: { ...http.form, ...form } });
+  assert.deepEqual(toFormPayload(httpTyped({ url: "https://y", authProvider: "", oauth: { clientId: "id", clientRegistration: "auto" } })), {
+    name: "docs", transport: "http", enabled: true, exposure: "codemode", url: "https://y", authProvider: "", oauth: { clientId: "id", clientRegistration: "auto", clientSecret: { op: "keep" } },
+  });
+  // The masked URL sent as shown would replace the whole value: it is sent only once typed over, which is the form's own doing.
+  assert.equal("url" in toFormPayload(http), false);
+  assert.equal(toFormPayload(httpTyped({ url: maskedUrl })).url, maskedUrl);
+  const project = { ...http, scope: "project", editing: { ...http.editing, scope: "project" } };
+  assert.equal("authProvider" in toFormPayload({ ...project, form: { ...project.form, authProvider: "gh" } }), false, "a project server sends no provider");
+  // The payload passes the route's edit rules, and only theirs.
+  assert.deepEqual(formProblems(toFormPayload(state), { mode: "edit", scope: "global" }), []);
+  assert.deepEqual(formProblems(toFormPayload(httpTyped({ url: "https://y", authProvider: "", oauth: { clientId: "id", clientRegistration: "auto" } })), { mode: "edit", scope: "global" }), []);
+});
+
+test("the save request of an edit is addressed to the entry it was opened on, under its own scope, and never trusts a folder", () => {
+  const state = mcpFormUiFromServer(listedServer("project", projectFile.path, { transport: "http", url: "https://x" }));
+  const request = toSaveRequest(state, true);
+  assert.deepEqual(request, { action: "save", scope: "project", form: toFormPayload(state), edit: { scope: "project", name: "docs", configKey: "k" } });
+  assert.equal("trustFolder" in request, false);
+  // The entry's scope decides, not a state scope moved since.
+  assert.equal(toSaveRequest({ ...state, scope: "global" }, false).scope, "project");
+  assert.deepEqual(toSaveRequest({ ...state, scope: "global" }, false).edit, { scope: "project", name: "docs", configKey: "k" });
+});
+
+test("in an edit the local checks are the edit's: the entry's own name is free, the stored command connects, and keep and remove rows are no field problem", () => {
+  const state = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "stdio", command: "npx", envNames: ["A", "B"], secretSources: [{ kind: "env", name: "A", source: "literal" }, { kind: "env", name: "B", source: "literal" }],
+  }));
+  // The listing holds the entry itself.
+  const data = overview(undefined, { servers: [listedServer("global", globalFile.path, { transport: "stdio", command: "npx" })] });
+  assert.equal(mcpFormSubmitBlock(state, context(data)), undefined);
+  // The same form read as a create waits twice over: its own name is "taken", and keep rows are edit-only.
+  const asCreate = { ...state, mode: "create", editing: undefined };
+  assert.equal(mcpFormSubmitBlock(asCreate, context(data))?.kind, "name-taken");
+  assert.equal(mcpFormSubmitBlock({ ...asCreate, form: { ...asCreate.form, name: "other", command: "npx" } }, context(data))?.kind, "fields", "keep and remove are edit-only");
+  const asCreateComplete = { ...asCreate, form: { ...asCreate.form, name: "other", command: "npx" } };
+  assert.deepEqual(formProblems(toFormPayload(asCreateComplete), { mode: "create", scope: "global" }), [
+    { field: "env[0].op", problem: "row-invalid", detail: "keep and remove are edit-only" },
+    { field: "env[1].op", problem: "row-invalid", detail: "keep and remove are edit-only" },
+  ]);
+  assert.deepEqual(formProblems(toFormPayload(removeMcpFormRow(state, "env", 1)), { mode: "edit", scope: "global" }), []);
+  // Another entry's name is still taken, with a free one to suggest.
+  const withOther = overview(undefined, { servers: [listedServer("global", globalFile.path, { transport: "stdio", command: "npx" }), listedServer("global", globalFile.path, { name: "other" })] });
+  assert.deepEqual(mcpFormSubmitBlock({ ...state, form: { ...state.form, name: "other" } }, context(withOther)), { kind: "name-taken", name: "other", suggestedName: "other-2", path: globalFile.path });
+  // The command is not in the form until typed over: the stored one is what connects, and whitespace there is nothing to connect to.
+  assert.equal("command" in state.form, false);
+  assert.equal(mcpFormSubmitBlock({ ...state, stored: { ...state.stored, command: " " } }, context(data))?.kind, "transport");
+  assert.equal(mcpFormSubmitBlock({ ...state, form: { ...state.form, command: "" } }, context(data))?.kind, "transport", "emptied");
+  assert.equal(mcpFormSubmitBlock({ ...state, form: { ...state.form, command: "node" } }, context(data)), undefined);
+  // A remote entry: the stored URL connects, masked or not.
+  const http = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: maskedUrl }));
+  assert.equal(mcpFormSubmitBlock(http, context(data)), undefined);
+  // A kept keychain row writes nothing, so the store is not needed; one replaced, without a secret yet, waits for it as a create's does.
+  const keychainState = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "stdio", command: "npx", envNames: ["API_KEY"], secretSources: [keychainSource("env", "API_KEY")] }));
+  assert.equal(mcpFormSubmitBlock(keychainState, context(data, storesOff)), undefined);
+  assert.equal(mcpFormSubmitBlock(keychainState, context(data, null)), undefined);
+  assert.deepEqual(mcpFormSubmitBlock(replaceMcpFormRow(keychainState, "env", 0), context(data, storesOff)), { kind: "keychain", fields: ["env.API_KEY"] });
+  assert.deepEqual(mcpFormSubmitBlock(replaceMcpFormRow(keychainState, "env", 0), context(data, null)), { kind: "store-loading" });
+});
+
+test("renaming warns only when it signs the server out of OAuth: a signed-in server or one with OAuth state, and only once the name changed", () => {
+  const signedIn = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: "https://x", usesOAuth: true, signedIn: true }));
+  assert.equal(mcpFormRenameWarning(signedIn), false, "the name is still its own");
+  assert.equal(mcpFormRenameWarning({ ...signedIn, form: { ...signedIn.form, name: "docs2" } }), true);
+  const state = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: "https://x", usesOAuth: true, oauthStateStored: true }));
+  assert.equal(mcpFormRenameWarning({ ...state, form: { ...state.form, name: "docs2" } }), true, "state without a token counts");
+  const plain = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: "https://x" }));
+  assert.equal(mcpFormRenameWarning({ ...plain, form: { ...plain.form, name: "docs2" } }), false, "nothing of OAuth stored");
+  // A create never warns.
+  assert.equal(mcpFormRenameWarning(complete({ name: "x" })), false);
+});
+
+test("whether an edit re-connects: the URL, the command line, a name, a value's source or item count; the description, the switches, the exposure and the server's name do not", () => {
+  const before = listedServer("global", globalFile.path, {
+    transport: "http", url: "https://x", headerNames: ["Authorization"], usesOAuth: true,
+    secretSources: [keychainSource("header", "Authorization", { scheme: "Bearer" })],
+  });
+  const after = (overrides) => ({ ...before, ...overrides });
+  assert.equal(mcpFormEditConnectsChanged(before, after({})), false);
+  assert.equal(mcpFormEditConnectsChanged(before, after({ url: "https://y" })), true);
+  assert.equal(mcpFormEditConnectsChanged(before, after({ description: "Docs", enabled: false, exposure: "direct", name: "docs2", masked: true })), false);
+  assert.equal(mcpFormEditConnectsChanged(before, after({ secretSources: [{ ...before.secretSources[0], service: "pi-web.mcp.docs.other" }] })), true, "another keychain item");
+  assert.equal(mcpFormEditConnectsChanged(before, after({ secretSources: [{ ...before.secretSources[0], source: "literal" }] })), true, "another source");
+  assert.equal(mcpFormEditConnectsChanged(before, after({ secretSources: [{ ...before.secretSources[0], scheme: undefined }] })), true, "the scheme the reference sends");
+  assert.equal(mcpFormEditConnectsChanged(before, after({ headerNames: ["Authorization", "X-Trace"], secretSources: [...before.secretSources, { kind: "header", name: "X-Trace", source: "literal" }] })), true, "a header added");
+  assert.equal(mcpFormEditConnectsChanged(before, after({ usesOAuth: false })), true);
+  assert.equal(mcpFormEditConnectsChanged(before, after({ oauthNames: ["clientId"], usesOAuth: true })), true);
+  assert.equal(mcpFormEditConnectsChanged(before, after({ authProvider: "gh" })), true);
+  // A local server: the command, its arguments in order, and the working directory.
+  const local = listedServer("global", globalFile.path, { transport: "stdio", command: "npx", args: ["-y", "pkg"], cwd: "/w" });
+  assert.equal(mcpFormEditConnectsChanged(local, { ...local, args: ["-y", "pkg"] }), false);
+  assert.equal(mcpFormEditConnectsChanged(local, { ...local, args: ["pkg", "-y"] }), true, "the order of the arguments is the command's");
+  assert.equal(mcpFormEditConnectsChanged(local, { ...local, cwd: "/other" }), true);
+  assert.equal(mcpFormEditConnectsChanged(local, { ...local, command: "node" }), true);
+  // The same names in another order connect the same.
+  const lists = listedServer("global", globalFile.path, { transport: "stdio", command: "npx", envNames: ["A", "B"], secretSources: [{ kind: "env", name: "A", source: "literal" }, { kind: "env", name: "B", source: "literal" }] });
+  assert.equal(mcpFormEditConnectsChanged(lists, { ...lists, envNames: ["B", "A"], secretSources: [lists.secretSources[1], lists.secretSources[0]] }), false);
+});
+
+test("the keychain items an edit leaves behind: Pi Web's own items read before and not after, each once", () => {
+  const before = listedServer("global", globalFile.path, {
+    transport: "http", url: "https://x", headerNames: ["Authorization", "X-Key", "X-Custom"],
+    secretSources: [
+      keychainSource("header", "Authorization"), keychainSource("header", "X-Key"),
+      { kind: "header", name: "X-Custom", source: "keychain-custom", service: "login", account: "mine" },
+    ],
+  });
+  // Nothing changed: nothing orphaned.
+  assert.deepEqual(mcpFormOrphanedSecrets(before, before), []);
+  // The Authorization row replaced by a literal: its item is orphaned; X-Key's is still read.
+  const replaced = { ...before, secretSources: [before.secretSources[1], { kind: "header", name: "Authorization", source: "literal" }, before.secretSources[2]] };
+  assert.deepEqual(mcpFormOrphanedSecrets(before, replaced), [{ service: "pi-web.mcp.docs.7f3a2c", account: "headers.Authorization" }]);
+  // A removal (nothing after) orphans both of Pi Web's; the user's own command is never Pi Web's to forget.
+  assert.deepEqual(mcpFormOrphanedSecrets(before, undefined), [
+    { service: "pi-web.mcp.docs.7f3a2c", account: "headers.Authorization" }, { service: "pi-web.mcp.docs.7f3a2c", account: "headers.X-Key" },
+  ]);
+  assert.deepEqual(mcpFormOrphanedSecrets(undefined, before), []);
+  // Duplicates collapse.
+  const twice = { ...before, secretSources: [before.secretSources[0], before.secretSources[0]] };
+  assert.deepEqual(mcpFormOrphanedSecrets(twice, undefined), [{ service: "pi-web.mcp.docs.7f3a2c", account: "headers.Authorization" }]);
+});
+
+test("only an entry changed under the form, or no answer in time, ends the editing; other refusals keep it", () => {
+  assert.equal(mcpFormFailureClosesEditor({ timedOut: true }), true);
+  assert.equal(mcpFormFailureClosesEditor({ error: "x", reason: "entry-changed", name: "docs" }), true);
+  assert.equal(mcpFormFailureClosesEditor({ error: "x", reason: "name-taken", name: "docs", suggestedName: "docs-2" }), false);
+  assert.equal(mcpFormFailureClosesEditor({ error: "x", reason: "form-invalid", fields: [] }), false);
+  assert.equal(mcpFormFailureClosesEditor({ error: "x", reason: "internal" }), false);
+});
+
+test("what keeps a stored server from the form, in the panel's order", () => {
+  const ok = listedServer("global", globalFile.path, { transport: "http", url: "https://x" });
+  assert.equal(mcpFormEditBlock(ok, undefined), undefined);
+  assert.equal(mcpFormEditBlock(ok, "mcp-off"), "write-block");
+  assert.equal(mcpFormEditBlock(ok, "project-untrusted"), "write-block");
+  assert.equal(mcpFormEditBlock({ ...ok, invalidError: "url must be an http or https URL", override: { keys: ["enabled"] }, notAnObject: true, validated: false }, "mcp-off"), "write-block", "the scope's block first");
+  assert.equal(mcpFormEditBlock({ ...ok, invalidError: "x", override: { keys: ["enabled"] }, notAnObject: true, validated: false }, undefined), "invalid");
+  assert.equal(mcpFormEditBlock({ ...ok, override: { keys: ["enabled"] }, notAnObject: true, validated: false }, undefined), "override");
+  assert.equal(mcpFormEditBlock({ ...ok, notAnObject: true, validated: false }, undefined), "not-object");
+  assert.equal(mcpFormEditBlock({ ...ok, validated: false }, undefined), "unchecked");
+});
+
+test("after an edit that renamed the server, the plan selects the row by its new name", () => {
+  const saved = { scope: "global", name: "docs2", path: globalFile.path, previous: { name: "docs" } };
+  const listed = listedServer("global", globalFile.path, { name: "docs2" });
+  const plan = mcpFormSavedPlan({ ...overview(), saved, servers: [listed] }, cwd);
+  assert.equal(plan.key, "global\0docs2");
+  assert.deepEqual(plan.added, { scope: "global", name: "docs2", path: globalFile.path, key: "global\0docs2" });
+  assert.equal(plan.test, listed, "the entry as the overview lists it now, by the new name");
+  // The old name's row is not there to select, and nothing is tested.
+  assert.equal(mcpFormSavedPlan({ ...overview(), saved, servers: [listedServer("global", globalFile.path, { name: "docs" })] }, cwd).test, undefined);
+  // An edit carries no trusting step: no folder in the notice.
+  assert.equal("trustedFolder" in plan.added, false);
+});
+
+test("the edit copy is in all three packs, with the same placeholders in each", () => {
+  const keys = [
+    "mcpForm.edit.title", "mcpForm.edit.button", "mcpForm.edit.save", "mcpForm.edit.saving", "mcpForm.edit.kept", "mcpForm.edit.replace", "mcpForm.edit.remove",
+    "mcpForm.edit.removedRow", "mcpForm.edit.restoreRow", "mcpForm.edit.nameReadOnly", "mcpForm.edit.emptyKeepsStored", "mcpForm.edit.maskedValue",
+    "mcpForm.edit.storedValue", "mcpForm.edit.renameOAuth",
+    "mcpForm.tag.keychain", "mcpForm.tag.keychainCustom", "mcpForm.tag.env", "mcpForm.tag.variableUnset", "mcpForm.tag.literal", "mcpForm.tag.command",
+    "mcpForm.detail.keychainFact", "mcpForm.detail.keychainUnresolved", "mcpForm.trust.keychain",
+    "mcpForm.blocked.maskedValue", "mcpForm.edit.afterSave",
+    "mcpForm.notice.edited", "mcpForm.notice.keptTitle", "mcpForm.notice.keptAfterRemove", "mcpForm.notice.keptAfterEdit",
+    "mcpForm.notice.forget", "mcpForm.notice.forgetting", "mcpForm.notice.forgetFailed",
+    "mcpForm.notice.reason.secret-in-use", "mcpForm.notice.reason.secret-missing", "mcpForm.notice.reason.secret-not-managed",
+  ];
+  const placeholders = (text) => [...text.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).sort();
+  for (const key of keys) {
+    const expected = placeholders(en[key]);
+    assert.ok(expected !== undefined && en[key].length > 0, `${key} is in the English pack`);
+    for (const locale of ["zh-CN", "zh-TW", "ko", "ru", "ar"]) {
+      const text = messages[locale][key];
+      assert.equal(typeof text, "string", `${key} in ${locale}`);
+      assert.deepEqual(placeholders(text), expected, `${key}: the same placeholders in ${locale}`);
+    }
+    assert.notEqual(messages["zh-CN"][key], en[key], `${key}: translated`);
+  }
+  assert.equal(t("mcpForm.edit.title", { name: "docs" }), "Edit docs");
+  assert.equal(translateMessage("zh-CN", "mcpForm.edit.title", messages, { name: "docs" }), "编辑 docs");
+  assert.equal(t("mcpForm.edit.renameOAuth", { name: "docs", next: "docs2" }), "Renaming signs docs out of OAuth (its credentials are kept under its name) and changes its tool names to mcp__docs2__");
+  assert.equal(t("mcpForm.tag.keychain", { service: "pi-web.mcp.docs.7f3a2c", account: "headers.Authorization" }), "Keychain › pi-web.mcp.docs.7f3a2c › headers.Authorization");
+});
+
+// ---------------------------------------------------------------------------
+// What the request says a connection uses (the signal the listing alone misses)
+
+test("a request carries a change a connection uses when any row is set — a rotation included — or the client secret, an OAuth member or a connecting scalar is present; name, description and the switches never", () => {
+  // An untouched edit: every row kept, only the name and the switches in the payload. Nothing a connection uses.
+  const untouched = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "http", url: "https://x", headerNames: ["Authorization"], usesOAuth: true, oauthNames: ["clientSecret"],
+    secretSources: [keychainSource("header", "Authorization"), keychainSource("oauth-client-secret")],
+  }));
+  assert.equal(mcpFormEditValuesChanged(toFormPayload(untouched)), false);
+  // Only the description, the switches, the exposure or the name: no connection reads them as a change.
+  const typed = (form) => toFormPayload({ ...untouched, form: { ...untouched.form, ...form } });
+  assert.equal(mcpFormEditValuesChanged(typed({ description: "New" })), false);
+  assert.equal(mcpFormEditValuesChanged(typed({ enabled: false })), false);
+  assert.equal(mcpFormEditValuesChanged(typed({ exposure: "direct" })), false);
+  assert.equal(mcpFormEditValuesChanged(typed({ name: "docs2" })), false);
+  assert.equal(mcpFormEditValuesChanged(typed({ description: "New", enabled: false, exposure: "direct", name: "docs2" })), false);
+  // A kept row is not a value; a removed one is the listing's to show.
+  assert.equal(mcpFormEditValuesChanged(toFormPayload(removeMcpFormRow(untouched, "header", 0))), false);
+  // A row replaced is set, even to the same source with no secret typed: the listing cannot tell a rotation from no change.
+  assert.equal(mcpFormEditValuesChanged(toFormPayload(replaceMcpFormRow(untouched, "header", 0))), true, "keychain → keychain, no secret yet");
+  assert.equal(mcpFormEditValuesChanged(toFormPayload(setMcpFormRowValue(replaceMcpFormRow(untouched, "header", 0), "header", 0, { source: "keychain", secret: "n3w" }))), true, "a rotation");
+  assert.equal(mcpFormEditValuesChanged(toFormPayload(replaceMcpFormRow(untouched, "oauth-client-secret", 0))), true, "the client secret set");
+  // Any set row of either list, and any OAuth member present.
+  assert.equal(mcpFormEditValuesChanged(typed({ url: "https://x", headers: [{ key: "X-Trace", op: "set", value: { source: "literal", text: "t" } }] })), true);
+  assert.equal(mcpFormEditValuesChanged(typed({ url: "https://x", oauth: { clientId: "id", clientSecret: { op: "keep" } } })), true, "clientId changed");
+  // Each connecting scalar present, typed over even to the same text (the request says it was set, and cannot say whether it differs).
+  for (const [form, why] of [
+    [{ transport: "stdio", command: "npx" }, "command"], [{ transport: "stdio", command: "npx", args: ["-y"] }, "args"], [{ transport: "stdio", command: "npx", cwd: "/w" }, "cwd"],
+    [{ url: "https://x" }, "url"], [{ url: "https://x", authProvider: "gh" }, "authProvider"], [{ url: "https://x", timeout: "30" }, "timeout"], [{ url: "https://x", protocol: "2026-07-28" }, "protocol"],
+  ]) {
+    assert.equal(mcpFormEditValuesChanged(typed(form)), true, why);
+  }
+  // The payload of a create: whatever is in it is the create's, and the function reads only the form.
+  assert.equal(mcpFormEditValuesChanged(toFormPayload(complete())), true);
+  assert.equal(mcpFormEditValuesChanged({ name: "docs", transport: "http" }), false);
+});
+
+test("an edit whose payload still holds the listing's mask in a scalar is blocked locally, naming the fields; a create's `•••` is the user's own text and is not", () => {
+  const data = overview(undefined, { servers: [listedServer("global", globalFile.path, { transport: "stdio", command: "npx" })] });
+  // A local entry with a masked argument and a masked working directory; the args box writes every line back, the mask included.
+  const local = mcpFormUiFromServer(listedServer("global", globalFile.path, {
+    transport: "stdio", command: "npx", args: ["-y", `--pass=${SECRET_MASK}`], cwd: `/Users/${SECRET_MASK}/work`, masked: true,
+  }));
+  assert.equal(mcpFormSubmitBlock(local, context(data)), undefined, "left as stored, the scalars are not in the payload");
+  // The args box touched (a keystroke in the textarea): the mask comes back in `form.args`, and the save waits.
+  const argsTouched = { ...local, form: { ...local.form, args: ["-y", `--pass=${SECRET_MASK}`, ""] } };
+  assert.deepEqual(mcpFormSubmitBlock(argsTouched, context(data)), { kind: "masked-value", fields: ["args"] });
+  assert.equal(submitBlockKey(mcpFormSubmitBlock(argsTouched, context(data)), t), "mcpForm.blocked.maskedValue");
+  // The working directory typed over without the hidden part: that one is fine; with it, both are named.
+  assert.equal(mcpFormSubmitBlock({ ...argsTouched, form: { ...argsTouched.form, args: ["-y", "--pass=open"] } }, context(data)), undefined);
+  const both = { ...argsTouched, form: { ...argsTouched.form, cwd: `/Users/${SECRET_MASK}/work` } };
+  assert.deepEqual(mcpFormSubmitBlock(both, context(data)), { kind: "masked-value", fields: ["args", "cwd"] }, "in the payload's order");
+  // The command too; a masked URL on a remote entry.
+  assert.deepEqual(mcpFormSubmitBlock({ ...local, form: { ...local.form, command: `token=${SECRET_MASK}` } }, context(data)), { kind: "masked-value", fields: ["command"] });
+  const http = mcpFormUiFromServer(listedServer("global", globalFile.path, { transport: "http", url: maskedUrl, masked: true }));
+  assert.equal(mcpFormSubmitBlock(http, context(data)), undefined, "the stored URL connects as the listing shows it");
+  assert.deepEqual(mcpFormSubmitBlock({ ...http, form: { ...http.form, url: maskedUrl } }, context(data)), { kind: "masked-value", fields: ["url"] });
+  assert.equal(mcpFormSubmitBlock({ ...http, form: { ...http.form, url: "https://user:open@docs.example.com/mcp" } }, context(data)), undefined);
+  // Ranked after the field problems (a highlighted field is said first) and before the project block.
+  assert.equal(mcpFormSubmitBlock({ ...both, form: { ...both.form, args: [...both.form.args, "x"] }, env: [literal("A", "1", "a"), literal("A", "2", "b")] }, context(data))?.kind, "fields");
+  // A create: `•••` is what the user typed, and the save goes as for any text.
+  assert.equal(mcpFormSubmitBlock(complete({ url: `https://user:${SECRET_MASK}@docs.example.com/mcp` }), context()), undefined);
+  assert.equal(mcpFormSubmitBlock(stdio({ form: { name: "docs", transport: "stdio", command: "npx", args: [`--pass=${SECRET_MASK}`] } }), context()), undefined);
+  // Only the server type's own scalars count: a masked URL kept in the form behind a local server is not sent.
+  assert.equal(mcpFormSubmitBlock({ ...local, form: { ...local.form, url: maskedUrl } }, context(data)), undefined);
+});
+
+test("a kept env row of a global entry whose variable Pi Web's environment does not set is marked so; a set variable, a project entry, or a row of another source is not", () => {
+  const server = listedServer("global", globalFile.path, {
+    transport: "stdio", command: "npx", envNames: ["MISSING", "SET", "LEVEL"],
+    secretSources: [{ kind: "env", name: "MISSING", source: "env" }, { kind: "env", name: "SET", source: "env" }, { kind: "env", name: "LEVEL", source: "literal" }],
+    variableReferences: [{ kind: "env", name: "MISSING", variables: ["MISSING"] }, { kind: "env", name: "SET", variables: ["SET"] }],
+    hostUnsetVariables: ["MISSING"],
+  });
+  const state = mcpFormUiFromServer(server);
+  assert.deepEqual(state.env.map((ui) => ui.edit.kept), [
+    { source: "env", variable: "MISSING", unset: true },
+    { source: "env", variable: "SET" },
+    { source: "literal" },
+  ]);
+  // All set: no mark. A project entry: the listing says nothing of the host's environment to it, so no mark either.
+  assert.ok(mcpFormUiFromServer({ ...server, hostUnsetVariables: [] }).env.every((ui) => !("unset" in ui.edit.kept)));
+  assert.ok(mcpFormUiFromServer({ ...server, scope: "project", sourcePath: projectFile.path }).env.every((ui) => !("unset" in ui.edit.kept)));
+  // An env row with no variable the listing names is never marked: there is no variable to say is unset.
+  const unnamed = mcpFormUiFromServer({ ...server, variableReferences: [] });
+  assert.deepEqual(unnamed.env[0].edit.kept, { source: "env" });
+  // The mark stays with a removal (where the value comes from is kept, to say what the keychain keeps).
+  assert.deepEqual(removeMcpFormRow(state, "env", 0).env[0].edit, { op: "remove", kept: { source: "env", variable: "MISSING", unset: true } });
+  // The listing without `hostUnsetVariables` at all (an older server): no mark.
+  const bare = { ...server };
+  delete bare.hostUnsetVariables;
+  assert.ok(mcpFormUiFromServer(bare).env.every((ui) => !("unset" in ui.edit.kept)));
 });

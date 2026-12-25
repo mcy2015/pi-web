@@ -147,6 +147,45 @@
   outline-offset: 1px;
 }
 
+/* An edit's kept or removed row: its actions where a set row's source sits,
+   through to the row's end (no × there), right-aligned as the × was. */
+.rowActions {
+  grid-area: source;
+  grid-column-end: -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 32px;
+}
+
+/* A kept row's value: where the listing says it comes from, in the box's place and height. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* A kept env row whose variable the host does not set: the tag is a warning, not a muted label. Its own class, since a module cannot match the global `is-warning` by its bare name. */
+.tagWarning {
+  color: var(--warning);
+  border-color: var(--warning);
+}
+
+/* A row marked for removal on save: still there to be kept again, no longer for editing. */
+.rowRemoved {
+  opacity: 0.55;
+}
+
 /* A dropdown of words, not literal text: the interface font, as wide as its longest option. */
 select.select {
   width: auto;

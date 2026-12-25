@@ -153,7 +153,9 @@ import {
 } from "./mcp-config-helpers";
 import { type McpAddActionRequest } from "./McpAddServer"; // fork: mcp-form
 import { McpAddPane } from "./McpAddPane"; // fork: mcp-form
-import { mcpFormSavedPlan } from "./mcp-server-form-helpers"; // fork: mcp-form
+import { formEditedPlan, mcpFormEditBlock, mcpFormFailureClosesEditor, mcpFormOrphanedSecrets, mcpFormSavedPlan, type McpFormFailure } from "./mcp-server-form-helpers"; // fork: mcp-form
+import { McpEditUndoNotice, McpKeptSecretsNotice, useMcpEditUndo, useMcpKeptSecrets, type McpKeptSecretItem } from "./mcp-secret-notices"; // fork: mcp-form
+import { McpKeychainFactLine, McpKeychainUnresolvedLine, McpNamesWithSources, mcpKeychainFact } from "./McpValueSourceTags"; // fork: mcp-form
 import { EMPTY_MCP_ADD_DRAFT, type McpAddDraft } from "./mcp-add-helpers";
 import { McpSignInRow } from "./McpSignIn";
 import {
@@ -339,6 +341,8 @@ export function McpConfig({
   addDraftRef.current = addDraft;
   const [addFailure, setAddFailure] = useState<McpActionFailure | null>(null);
   const [added, setAdded] = useState<McpAddedNotice | null>(null);
+  // (fork: mcp-form) The stored server the form pane is open on for an edit (plan §6.3); the pane stands in the detail's place until it is saved or cancelled, or a selection, Add or Refresh closes it.
+  const [editing, setEditing] = useState<McpServerInfo | null>(null); // fork: mcp-form
   const mountedRef = useRef(true);
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -359,6 +363,13 @@ export function McpConfig({
     setLoad({ state: "loaded", data: result.data, ...(result.projectError ? { projectError: result.projectError } : {}) });
     setSelected((current) => pickMcpSelection(mcpServerGroups(result.data, Boolean(cwd)), current));
   }, [cwd]);
+  // (fork: mcp-form) The keychain items a removal or an edit left behind (plan §5.6), and an edit's own undo: both go through `POST /api/mcp/form`, never `runAction`, whose undo only re-inserts a removed entry.
+  const keptSecrets = useMcpKeptSecrets(cwd); // fork: mcp-form
+  // (fork: mcp-form) The two hooks' stable functions, which the callbacks below depend on alone.
+  const { add: addKeptSecrets, clear: clearKeptSecrets } = keptSecrets; // fork: mcp-form
+  // (fork: mcp-form) An undo that worked reloads the listing as any change does, and the edit's also drops the items it kept: the entry put back reads them again.
+  const editUndo = useMcpEditUndo({ onUndone: () => { clearKeptSecrets("edited"); void refresh(); } }); // fork: mcp-form
+  const { show: showEditUndo } = editUndo; // fork: mcp-form
 
   // A new trust decision for the folder (the trust dialog trusted it, or read
   // one made elsewhere) loads the panel again, in place, so the project's
@@ -628,6 +639,7 @@ export function McpConfig({
     const pressed = pressedButton();
     setActionError(null);
     setGroupStatus(null);
+    setEditing(null); // fork: mcp-form
     const result = await runAction({ action: "remove", scope: server.scope, name: server.name }, `remove:${key}`);
     if (!result) return;
     if (!result.ok) {
@@ -637,7 +649,10 @@ export function McpConfig({
     }
     const removed = result.data.undo;
     if (removed) setUndo({ ...removed, undoing: false });
-  }, [runAction]);
+    // (fork: mcp-form) The entry's keychain items stay in the login keychain, so an Undo can put their reference back: the page offers to forget them (plan §5.6), under the entry's key so its Undo clears them alone.
+    const orphans = mcpFormOrphanedSecrets(server, undefined); // fork: mcp-form
+    if (orphans.length > 0) addKeptSecrets(orphans, "removed", key); // fork: mcp-form
+  }, [addKeptSecrets, runAction]);
 
   const undoRemoval = useCallback(async () => {
     const notice = undo;
@@ -652,12 +667,18 @@ export function McpConfig({
       (data) => (data.restored ? mcpServerKey(data.restored) : undefined),
     );
     if (!result) return;
+    if (result.ok) { // fork: mcp-form
+      // (fork: mcp-form) The entry is back and reads its keychain items again: what its removal kept is no one's to forget — another removed entry's stay for its own Undo.
+      setEditing(null);
+      const restoredKey = result.data.restored ? mcpServerKey(result.data.restored) : undefined;
+      clearKeptSecrets("removed", restoredKey);
+    }
     setUndo((current) => {
       if (current?.token !== notice.token) return current;
       return result.ok ? null : { ...current, undoing: false, error: result.error };
     });
     if (!result.ok) setFocusBack({ control: pressed });
-  }, [runAction, undo]);
+  }, [clearKeptSecrets, runAction, undo]);
 
   // Sign out deletes the URL's tokens from mcp-auth.json through POST /api/mcp,
   // which answers with the overview, like any change.
@@ -739,6 +760,31 @@ export function McpConfig({
     if (plan.test && !mcpTestBlock(plan.test, body)) void testServer(plan.test);
   }, [applyOverview, cwd, onProjectTrustChanged, testServer]);
   const formBusy = useCallback((saving: boolean) => setBusy(saving ? "form-save" : null), []); // fork: mcp-form
+  // (fork: mcp-form) An edit's save answers as an Add's does (`formEditedPlan()` in the helpers): the overview after it replaces the listing and the saved row is
+  // selected, tested once when the edit may have changed what a connection uses (the request's own signal included, a rotation or a same-source replacement), the edit's own
+  // undo is offered while the route holds the replaced entry, and the keychain items nothing reads any more are listed with a Forget. A refusal or a timeout reloads the
+  // listing as for a create, and closes the editor only when the entry changed under the form or no answer came (`mcpFormFailureClosesEditor()`); Cancel closes it as a selection does.
+  const formEdited = useCallback((body: McpSaveSuccessBody, previous: McpServerInfo, valuesChanged: boolean) => { // fork: mcp-form
+    const plan = formEditedPlan(body, previous, cwd, { valuesChanged });
+    applyOverview(body, plan.key);
+    setEditing(null);
+    setActionError(null);
+    setGroupStatus(null);
+    // The pane goes with its form: focus moves to the saved server's row, which the answer selected.
+    setFocusBack({ control: null, toSelectedRow: true });
+    if (plan.undo) showEditUndo(plan.undo);
+    if (plan.orphans.length > 0) addKeptSecrets(plan.orphans, "edited");
+    if (plan.test) void testServer(plan.test);
+  }, [addKeptSecrets, applyOverview, cwd, showEditUndo, testServer]);
+  const formFailed = useCallback((failure: McpFormFailure | null) => { // fork: mcp-form
+    if (failure && mcpFormFailureClosesEditor(failure)) setEditing(null);
+    void refresh();
+  }, [refresh]);
+  const formEditCancel = useCallback(() => { // fork: mcp-form
+    // The pane goes with its Cancel: focus moves to the edited server's row.
+    setEditing(null);
+    setFocusBack({ control: null, toSelectedRow: true });
+  }, []);
 
   // The notice goes when the route lets the removal go.
   const undoToken = undo?.token;
@@ -800,6 +846,7 @@ export function McpConfig({
       added={added}
       onAddOpen={() => {
         setAdding(true);
+        setEditing(null); // fork: mcp-form
         setAdded(null);
         setActionError(null);
       }}
@@ -812,8 +859,16 @@ export function McpConfig({
       onAddSubmit={(request) => void submitAdd(request)}
       onFormSaved={(body) => void formSaved(body)} // fork: mcp-form
       onFormBusy={formBusy} // fork: mcp-form
-      onFormFailed={() => void refresh()} // fork: mcp-form
+      onFormFailed={formFailed} // fork: mcp-form
       onFormTrustChanged={(status) => cwd && onProjectTrustChanged?.(cwd, status)} // fork: mcp-form
+      onEdit={(server) => setEditing(server)} // fork: mcp-form
+      editing={editing} // fork: mcp-form
+      onFormEdited={formEdited} // fork: mcp-form
+      onFormEditCancel={formEditCancel} // fork: mcp-form
+      editUndoNotice={editUndo.notice} // fork: mcp-form
+      onFormEditUndo={() => void editUndo.undo()} // fork: mcp-form
+      keptSecrets={keptSecrets.items} // fork: mcp-form
+      onFormForgetSecret={(service, account) => void keptSecrets.forget(service, account)} // fork: mcp-form
       onTest={(server) => void testServer(server)}
       onSignIn={(server) => void startSignIn(server)}
       onSignOut={(server) => void signOut(server)}
@@ -823,9 +878,10 @@ export function McpConfig({
         setSelected(key);
         setActionError(null);
         setAdding(false);
+        setEditing(null); // fork: mcp-form
         setAdded((current) => (current?.key === key ? current : null));
       }}
-      onRefresh={() => void refresh()}
+      onRefresh={() => { setEditing(null); void refresh(); }} // fork: mcp-form
       onCodemodeChange={(preference) => void saveCodemode(preference)}
       onCodemodeModeChange={(mode) => void saveCodemodeMode(mode)}
       onCodemodeInlineBudgetSave={(budget) => void saveCodemodeInlineBudget(budget)}
@@ -873,6 +929,14 @@ export function McpConfigView({
   onFormBusy = () => {}, // fork: mcp-form
   onFormFailed = () => {}, // fork: mcp-form
   onFormTrustChanged = () => {}, // fork: mcp-form
+  onEdit = () => {}, // fork: mcp-form
+  editing = null, // fork: mcp-form
+  onFormEdited = () => {}, // fork: mcp-form
+  onFormEditCancel = () => {}, // fork: mcp-form
+  editUndoNotice = null, // fork: mcp-form
+  onFormEditUndo = () => {}, // fork: mcp-form
+  keptSecrets = [], // fork: mcp-form
+  onFormForgetSecret = () => {}, // fork: mcp-form
   onSelect,
   onRefresh,
   onCodemodeChange,
@@ -923,10 +987,26 @@ export function McpConfigView({
   onFormSaved?: (body: McpSaveSuccessBody) => void; // fork: mcp-form
   /** The form pane's save is on its way (true) or done (false); the panel's `busy` is `form-save` meanwhile. */
   onFormBusy?: (busy: boolean) => void; // fork: mcp-form
-  /** A save from the form pane was refused or did not answer in time: the listing is reloaded, as after any refused change. */
-  onFormFailed?: () => void; // fork: mcp-form
+  /** A save from the form pane was refused or did not answer in time: the listing is reloaded, as after any refused change; an edit's editor closes too when `mcpFormFailureClosesEditor()` says so. Called for a refused or unanswered save only — one that worked goes to `onFormSaved` or `onFormEdited` instead. */
+  onFormFailed?: (failure: McpFormFailure | null) => void; // fork: mcp-form
   /** The folder's trust as a form save's answer carries it, for the page. */
   onFormTrustChanged?: (status: ProjectTrustStatus) => void; // fork: mcp-form
+  /** (fork: mcp-form) Edit, in a server's detail header: the form pane opens on that stored server. */
+  onEdit?: (server: McpServerInfo) => void; // fork: mcp-form
+  /** (fork: mcp-form) The stored server the form pane edits, shown in the detail's place as the add pane is. */
+  editing?: McpServerInfo | null; // fork: mcp-form
+  /** (fork: mcp-form) An edit's save succeeded: the overview after it, the entry as it was loaded, and whether the request set a value a connection uses (the panel Tests after a rotation too, which the listing alone cannot tell). */
+  onFormEdited?: (body: McpSaveSuccessBody, previous: McpServerInfo, valuesChanged: boolean) => void; // fork: mcp-form
+  /** (fork: mcp-form) The edit's Cancel: the pane closes and the detail returns. */
+  onFormEditCancel?: () => void; // fork: mcp-form
+  /** (fork: mcp-form) An edit that can still be undone, for its notice above the list. */
+  editUndoNotice?: McpEditUndoNotice | null; // fork: mcp-form
+  /** (fork: mcp-form) Sends the edit's undo. */
+  onFormEditUndo?: () => void; // fork: mcp-form
+  /** (fork: mcp-form) The keychain items a removal or an edit left behind, each with its Forget. */
+  keptSecrets?: readonly McpKeptSecretItem[]; // fork: mcp-form
+  /** (fork: mcp-form) Forgets one kept item. */
+  onFormForgetSecret?: (service: string, account: string) => void; // fork: mcp-form
   onSelect: (key: string) => void;
   onRefresh: () => void;
   onCodemodeChange: (preference: McpCodemodePreference) => void;
@@ -1074,6 +1154,13 @@ export function McpConfigView({
             {undo.error && <> {t("mcp.undoFailed")} {actionFailureText(undo.error, t)}</>}
           </ConfigNotice>
         )}
+        {/* fork: mcp-form */}
+        {editUndoNotice && ( // fork: mcp-form
+          <McpEditUndoNotice notice={editUndoNotice} controlsBusy={controlsBusy} onUndo={onFormEditUndo} />
+        )}
+        {keptSecrets.length > 0 && ( // fork: mcp-form
+          <McpKeptSecretsNotice items={keptSecrets} controlsBusy={controlsBusy} onForget={onFormForgetSecret} />
+        )}
         {added && data && addedServer && (
           <McpAddedNoticeView
             added={added}
@@ -1139,7 +1226,26 @@ export function McpConfigView({
 
         <ConfigDetail>
           <ConfigDetailStack className="is-fill">
-            {!data || !context || !autoEnable || !emptyKey ? null : adding ? (
+            {!data || !context || !autoEnable || !emptyKey ? null : editing ? ( // fork: mcp-form
+              <McpAddPane // fork: mcp-form
+                data={data}
+                cwd={cwd}
+                draft={addDraft}
+                busy={busy === "add"}
+                controlsBusy={controlsBusy}
+                failure={addFailure}
+                onDraftChange={onAddDraftChange}
+                onSubmit={onAddSubmit}
+                onTrustProject={onTrust}
+                editing={editing}
+                onCancel={onFormEditCancel}
+                onEdited={onFormEdited}
+                onSaved={onFormSaved}
+                onBusyChange={onFormBusy}
+                onFailed={onFormFailed}
+                onTrustChanged={onFormTrustChanged}
+              />
+            ) : adding ? (
               <McpAddPane // fork: mcp-form
                 data={data}
                 cwd={cwd}
@@ -1196,6 +1302,7 @@ export function McpConfigView({
                 }}
                 onExposureChange={onExposureChange}
                 onRemove={onRemove}
+                onEdit={onEdit} // fork: mcp-form
                 onTest={onTest}
                 onSignIn={onSignIn}
                 onSignOut={onSignOut}
@@ -1436,15 +1543,6 @@ function McpFieldChips({ fields }: { fields: readonly McpConfigFieldRef[] }) {
   );
 }
 
-/** Env or header names: the values stay in the file and never reach the browser. */
-function McpNameList({ names }: { names: readonly string[] }) {
-  return (
-    <span className="mcp-config-chips">
-      {names.map((name) => <code key={name} className="mcp-config-chip">{revealHiddenCharacters(name)}</code>)}
-    </span>
-  );
-}
-
 function McpServerDetail({
   server,
   context,
@@ -1470,6 +1568,7 @@ function McpServerDetail({
   onShowServer,
   onExposureChange,
   onRemove,
+  onEdit, // fork: mcp-form
   onTest,
   onSignIn,
   onSignOut,
@@ -1511,6 +1610,8 @@ function McpServerDetail({
   onShowServer: (key: string) => void;
   onExposureChange: (server: McpServerInfo, exposure: McpExposure) => void;
   onRemove: (server: McpServerInfo) => void;
+  /** (fork: mcp-form) Edit: opens the form pane on this stored server; offered only where `mcpFormEditBlock()` has no reason. */
+  onEdit: (server: McpServerInfo) => void; // fork: mcp-form
   onTest: (server: McpServerInfo) => void;
   onSignIn: (server: McpServerInfo) => void;
   onSignOut: (server: McpServerInfo) => void;
@@ -1570,6 +1671,11 @@ function McpServerDetail({
               describedBy={saidAbove(testBlock) ? blockNoticeId! : testBlockId}
               onTest={onTest}
             />
+            {mcpFormEditBlock(server, block) === undefined && ( // fork: mcp-form
+              <ConfigButton size="small" disabled={controlsBusy} onClick={() => onEdit(server)}>
+                {t("mcpForm.edit.button")}
+              </ConfigButton>
+            )}
             <ConfigButton
               variant="danger"
               size="small"
@@ -1627,18 +1733,21 @@ function McpServerDetail({
         )}
         {stdio && server.envNames.length > 0 && (
           <ConfigDetailGridRow label={t("mcp.detail.env")}>
-            <McpNameList names={server.envNames} />
+            {/* fork: mcp-form */}
+            <McpNamesWithSources server={server} kind="env" names={server.envNames} />
           </ConfigDetailGridRow>
         )}
         {http && server.headerNames.length > 0 && (
           <ConfigDetailGridRow label={t("mcp.detail.headers")}>
-            <McpNameList names={server.headerNames} />
+            {/* fork: mcp-form */}
+            <McpNamesWithSources server={server} kind="header" names={server.headerNames} />
           </ConfigDetailGridRow>
         )}
         {connects && server.commandFields.length > 0 && (
           <ConfigDetailGridRow label={t("mcp.detail.shellCommands")} tone="plain">
             <span className="mcp-config-lines">
-              <span className="mcp-config-line is-warning">{t("mcp.server.commandFields")}</span>
+              {/* fork: mcp-form */}
+              {mcpKeychainFact(server) ? <McpKeychainFactLine server={server} /> : <span className="mcp-config-line is-warning">{t("mcp.server.commandFields")}</span>}
               <McpFieldChips fields={server.commandFields} />
             </span>
           </ConfigDetailGridRow>
@@ -2011,6 +2120,8 @@ function McpStatusRow({
         {status
           ? <McpStatusLines status={status} showState={mcpStatusRowState(status) !== state} entryCwd={server.cwd} />
           : !testBlock && <span className="mcp-config-line is-dim">{t("mcp.test.never")}</span>}
+        {/* fork: mcp-form */}
+        <McpKeychainUnresolvedLine server={server} testError={status?.origin === "test" ? status.error : undefined} />
         {/* After the status lines: what to expect or do about what they report. */}
         {stateDetail && <span className="mcp-config-line">{t(stateDetail)}</span>}
         {test?.queueTimedOut && <span role="alert" className="mcp-config-line is-error">{t("mcp.test.queueTimedOut")}</span>}

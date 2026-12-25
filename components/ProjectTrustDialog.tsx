@@ -432,6 +432,12 @@ function McpServerItem({ server }: { server: McpServerInfo }) {
           {t("mcp.server.commandFields")} <McpFieldChips fields={server.commandFields} />
         </p>
       )}
+      {/* fork: mcp-form: one line per keychain item Pi Web wrote a reference to (plan §5.6), deduplicated. */}
+      {connects && (server.secretSources ?? []).flatMap(({ source, service, account }, index, all) =>
+        source === "keychain" && service && account
+          && all.findIndex((other) => other.source === "keychain" && other.service === service && other.account === account) === index
+          ? [<p key={`${service}\0${account}`} className="project-trust-mcp-line is-warning">{t("mcpForm.trust.keychain", { service, account })}</p>]
+          : [])} {/* fork: mcp-form */}
       {connects && server.variableReferences.length > 0 && (
         <p className="project-trust-mcp-line is-warning">
           {t(mcpVariableReferencesKey(server))} <McpVariableChips server={server} />
