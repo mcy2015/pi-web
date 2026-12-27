@@ -7,7 +7,7 @@ import { hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks } from "@/
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
 import { type NodeInfo } from "@/hooks/useTurnNavigation";
-import { useMathPlugins } from "@/hooks/useMathPlugins";
+import { useLazyMarkdownPlugins } from "@/hooks/useLazyMarkdownPlugins";
 import styles from "./ChatMinimap.module.css";
 import { EntryLabelIcon } from "./EntryLabel";
 
@@ -356,7 +356,7 @@ export const AssistantOutline = memo(function AssistantOutline({
   onAnswerClick?: () => void;
 }) {
   const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
-  const rehypePlugins = useMathPlugins(previewRehypePlugins);
+  const rehypePlugins = useLazyMarkdownPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
     <div className={styles.outline}>

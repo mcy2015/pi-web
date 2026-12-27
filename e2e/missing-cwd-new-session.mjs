@@ -79,6 +79,20 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     for (const event of ["requestfinished", "requestfailed"]) {
       page.on(event, (request) => { if (isBrowse(request)) browsing -= 1; });
     }
+    // A phone's drawer is closed from the page's first render: one closed only
+    // after it could still be open, unseen, when the chat shows.
+    if (mobile) {
+      await page.addInitScript(() => {
+        window.__sidebarFirstOpen = null;
+        const observer = new MutationObserver(() => {
+          const sidebar = document.getElementById("session-sidebar");
+          if (!sidebar) return;
+          window.__sidebarFirstOpen = sidebar.classList.contains("sidebar-open");
+          observer.disconnect();
+        });
+        observer.observe(document, { childList: true, subtree: true });
+      });
+    }
     const nextFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     // fork: new-session-entry — this fork hides the sidebar toolbar's own New
     // (`app/sidebar.css`, 52a24483); the chat top bar's button is the reachable
@@ -118,6 +132,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
         page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded" })
           .then(() => page.getByText(session.answer, { exact: true }).waitFor()),
       ]);
+      if (mobile) assert.equal(await page.evaluate(() => window.__sidebarFirstOpen), false, "a phone's drawer starts closed");
       await showSessions();
     };
     const group = (root) => page.locator(`[data-row-key=${JSON.stringify(`group:${root}`)}]`);
@@ -158,7 +173,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
     try {
       // A removed worktree whose repository is known: New starts there at once.
       await open(fixture.worktree);
-      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.worktree.root}`);
+      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.worktree.root} (Ctrl+Alt+N)`);
       await closeDrawer();
       await topBarNew.click();
       await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree.root);
@@ -176,12 +191,11 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       await page.screenshot({ path: join(artifacts, `missing-cwd-new-session-${viewport.width}.png`) });
       await cancelKeeps(fixture.plain, topBarNew);
 
-      // The project's "+" in its group header does the same. Once the
-      // pointer has left the group its "+" is hidden, so a click's Cancel
-      // gives focus to the group's toggle, as the group's menu does.
+      // The project's "+" in its group header does the same, and gets focus
+      // back though it no longer shows once the pointer has left the group.
       await showSessions();
       await groupNew(fixture.plain.cwd);
-      await cancelKeeps(fixture.plain, mobile ? null : group(fixture.plain.cwd).locator("button.session-tree-group-toggle"));
+      await cancelKeeps(fixture.plain, mobile ? null : group(fixture.plain.cwd).locator("button.session-tree-group-action").first());
 
       if (!mobile) {
         // Ctrl+Alt+N from the composer: focus comes back to it.
@@ -212,7 +226,7 @@ export async function checkMissingCwdNewSession({ browser, base, artifacts, fixt
       assert.equal(await page.getByRole("alert").filter({ hasText: "Project folder not found" }).count(), 0);
       // A folder that exists: New starts there at once.
       await showSessions();
-      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.chosen}`);
+      assert.equal(await newButton.getAttribute("title"), `New session in ${fixture.chosen} (Ctrl+Alt+N)`);
       await closeDrawer();
       await topBarNew.click();
       await page.locator(".new-session-hero").waitFor({ state: "visible" });

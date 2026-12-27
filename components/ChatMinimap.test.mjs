@@ -23,8 +23,8 @@ const jiti = createJiti(import.meta.url, {
 const { AssistantOutline, ChatMinimapTurnsList, countToolCalls, minimapHasRows, previewText, measureTurns, turnsAbove } = await jiti.import("./ChatMinimap.tsx");
 const { MarkdownBody } = await jiti.import("./MarkdownBody.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
-const { loadKatex } = await jiti.import("@/lib/markdown");
-await loadKatex();
+const { loadHtmlParser, loadKatex } = await jiti.import("@/lib/markdown");
+await Promise.all([loadKatex(), loadHtmlParser()]);
 
 test("the card shows a reply's text without its markdown", () => {
   const markdown = String.raw`## Done
