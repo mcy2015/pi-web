@@ -70,7 +70,7 @@ Added to upstream's routes:
 ```
   sessions/[id]/context/route.ts   also answers the session's cwd
   files/[...path]/route.ts         POST ?type=save: the CodeMirror editor tab's save (lib/harness/file-write.ts); `write` is upstream's in-place edit (ADR 0009)
-  git/status/route.ts              per-file additions/deletions vs HEAD
+  git/status/route.ts              answers lib/git-changes.ts's per-file additions/deletions vs HEAD
   models/route.ts                 also answers `projectDefault` (this folder's own saved default, with `unavailable`) and `savedDefaultModel` (the global save the star marks); its `defaultModel` is the project's when the folder has one
   mcp/route.ts                     POST { action: "save", scope, form, edit?: { name, configKey }, trustFolder? } — the form's add/edit: keychain items first, then mcp.json under its lock (an edit checks the entry's configKey; a rename is one write), a 60 s undo of an edit in lib/mcp-form-undo (lib/mcp-form-route, lib/mcp-form-write)
 ```
