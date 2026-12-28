@@ -26,7 +26,6 @@ import { checkChatBidi } from "./chat-bidi.mjs";
 import { checkComposerFastTyping, checkComposerFocus, checkComposerPageKeys } from "./composer-focus.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkFoldsFromAnywhere } from "./fold-in-place.mjs";
-import { checkMinimapPreviewOpensAtReadingTurn } from "./minimap-preview.mjs";
 import { checkLongCards, longCardsEntries } from "./long-cards.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
@@ -657,9 +656,10 @@ try {
     }
     await page.screenshot({ path: join(artifacts, `history-${viewport.width}.png`) });
 
-    if (viewport.width > 600) {
-      await checkMinimapPreviewOpensAtReadingTurn(page, { url: `${base}/?session=${SHAPE}`, lastAnswer: shapeAnswer(39) });
-    }
+    // fork: minimap — upstream's checkMinimapPreviewOpensAtReadingTurn (minimap-preview.mjs, #2244) does
+    // not run here: it opens the preview below the rail's last node, above a lock button, and reads it
+    // through the active node — upstream's desktop preview list, which the fork's rail does not render.
+    // The rail's card is covered by readMinimapTurn above and the compaction jump below.
 
     // A landing in a window wider than the loaded messages, after a re-read,
     // on a session whose page starts inside a turn: the leading segment is a
