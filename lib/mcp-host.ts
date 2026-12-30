@@ -638,10 +638,11 @@ class HostInstance {
     });
     pi.on("session_shutdown", () => {
       // The wrapper disposes the host when it starts closing (`McpHost.dispose()`), before any
-      // extension hears session_shutdown, so this is a repeat: handlers run one after another,
-      // this one after the MCP extension's and every other extension's, and a close of theirs
-      // that never returns (a stdio grandchild holding stdout, a refresh in flight) would
+      // extension hears session_shutdown, so this is a repeat: every extension's handler starts
+      // at once, this one beside the MCP extension's and every other extension's, and a close of
+      // theirs that never returns (a stdio grandchild holding stdout, a refresh in flight) would
       // otherwise leave this session's records describing connections nobody holds.
+      // fork: extension-shutdown
       this.dispose();
     });
   }
@@ -1267,10 +1268,10 @@ export class McpHost {
 
   /**
    * For a wrapper that starts closing: the host lets go of what it reported
-   * before extensions hear `session_shutdown`, whose handlers run in order and
-   * whose MCP connection closes have no upper bound. The wrapper disposes the
+   * before extensions hear `session_shutdown`, whose handlers all start at once
+   * and whose MCP connection closes have no upper bound. The wrapper disposes the
    * SDK session after `PI_WEB_SHUTDOWN_DEADLINE_MS` either way, and nothing
-   * else would reach the host then.
+   * else would reach the host then. // fork: extension-shutdown
    */
   dispose(): void {
     this.current?.dispose();

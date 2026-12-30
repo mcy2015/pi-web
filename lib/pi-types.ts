@@ -112,6 +112,9 @@ interface ExtensionRunnerLike {
     | { type: "session_before_fork"; entryId: string; position: "before" | "at" }
     | { type: "session_before_switch"; reason: "new" | "resume"; targetSessionFile?: string }
   ): Promise<unknown>;
+  /** fork: extension-shutdown — `lib/extension-shutdown.ts` hands the session_shutdown handlers the ctx the SDK's `emit` would, and reports a failing one through `emitError`. */
+  createContext?(): unknown; // fork: extension-shutdown
+  emitError?(e: { extensionPath: string; event: string; error: string; stack?: string }): void; // fork: extension-shutdown
   hasHandlers?(eventType: string): boolean;
   /** pi's `user_bash` hook: an extension may run a `!` command itself (`result`) or say how (`operations`). */
   emitUserBash?(event: { type: "user_bash"; command: string; excludeFromContext: boolean; cwd: string }): Promise<

@@ -15,6 +15,7 @@ import { invalidateModelsCache } from "./models-cache";
 import { invalidateModelRuntimeWithExtensions } from "./model-runtime";
 import { findDeferredModel } from "./deferred-provider-models";
 import { isBlockingExtensionUiRequest } from "./extension-ui-queue";
+import { emitToEachExtension, shutdownHandlerReporter } from "./extension-shutdown"; // fork: extension-shutdown
 import { liveOutputPreview } from "./message-display";
 import { createProjectCommandBashOperations } from "./project-command-env";
 import {
@@ -2450,9 +2451,9 @@ export class AgentSessionWrapper {
   }
 
   /**
-   * Once, as closing starts and before extensions hear session_shutdown: the
-   * MCP host's own handler runs after every other extension's, and one that
-   * never returns would leave its records behind (lib/mcp-host.ts).
+   * Once, as closing starts and before extensions hear session_shutdown: every
+   * extension's handler starts at once, and one that never returns (the MCP
+   * extension's own) would leave its records behind (lib/mcp-host.ts). // fork: extension-shutdown
    */
   private disposeMcpHost(): void {
     if (this.mcpHostDisposed) return;
@@ -2520,7 +2521,7 @@ export class AgentSessionWrapper {
       return;
     }
 
-    void this.emitSessionShutdown(emit)
+    void this.emitSessionShutdown() // fork: extension-shutdown
       .catch((error) => {
         console.error(
           "[pi-web] session_shutdown before dispose failed:",
@@ -2563,7 +2564,7 @@ export class AgentSessionWrapper {
         if (!this.sessionShutdownEmitted) {
           this.sessionShutdownEmitted = true;
           const emit = this.inner.extensionRunner?.emit;
-          if (typeof emit === "function") await this.emitSessionShutdown(emit);
+          if (typeof emit === "function") await this.emitSessionShutdown(); // fork: extension-shutdown
         }
       } finally {
         this.destroy();
@@ -2579,14 +2580,12 @@ export class AgentSessionWrapper {
    * for a token refresh in flight and for a stdio child whose daemonized
    * grandchild may never close stdout.
    */
-  private async emitSessionShutdown(
-    emit: NonNullable<AgentSessionLike["extensionRunner"]["emit"]>,
-  ): Promise<void> {
+  private async emitSessionShutdown(): Promise<void> { // fork: extension-shutdown
     // A synchronous throw becomes a rejection, and a rejection that arrives
     // after the deadline is still handled by the race.
-    const handled = (async () => {
-      await emit.call(this.inner.extensionRunner, { type: "session_shutdown", reason: "quit" });
-    })();
+    // destroy() has unsubscribed by now, so the runner's own emitError would reach nobody there.
+    const reportError = shutdownHandlerReporter((notice) => this.emitPiWeb(notice)); // fork: extension-shutdown
+    const handled = emitToEachExtension(this.inner.extensionRunner, { type: "session_shutdown", reason: "quit" }, reportError); // fork: extension-shutdown
     if (await this.raceShutdownDeadline(handled) === "timeout") {
       console.warn(
         `[pi-web] extensions did not finish session_shutdown for session ${this.sessionId} within ${SESSION_SHUTDOWN_DEADLINE_MS} ms; disposing it anyway`,
