@@ -85,6 +85,13 @@ ensure_node() {
 
 # ---- what to bundle ----
 tarball=""
+# --local's tarball is a means, not a product: however the run ends (a failed step, Ctrl-C,
+# --no-restart), it does not stay in the checkout. Left behind it is an untracked file, and
+# release-fork.sh refuses to release from a tree that is not clean.
+cleanup_tarball() {
+  if [ -n "$tarball" ] && [ -f "$tarball" ]; then rm -f "$tarball"; fi
+}
+trap cleanup_tarball EXIT
 if [ "$LOCAL" = 1 ]; then
   step "[1/4] production build of this working tree (npm pack needs a production .next)"
   [ -z "$(git status --porcelain)" ] || note "working tree has uncommitted changes — bundled as-is (--local does not require a clean tree)"
