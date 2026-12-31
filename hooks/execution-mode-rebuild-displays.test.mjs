@@ -18,7 +18,7 @@ function callbackBody(name) {
   return source.slice(start, next === -1 ? source.length : next);
 }
 
-const CLEAR = "applyExtensionDisplays({ extensionStatuses: [], extensionWidgets: [], extensionFooter: null, extensionHeader: null });";
+const CLEAR = "applyExtensionDisplays({ extensionStatuses: [], extensionWidgets: [], extensionFooter: null, extensionHeader: null";
 const READ_BACK = "applyExtensionDisplays(state);";
 
 test("the mode switch rebuilds the way set_tools does: displays dropped, then read from the state", () => {

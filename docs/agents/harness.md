@@ -1,5 +1,7 @@
 # Harness layer (fork-local)
 
+Files: `lib/harness/*`, `components/ExecutionModeSelector.tsx`, `components/PlanPanel.tsx`, `components/WorkspaceExplorer.tsx`, `components/WorkspaceRootsSettings.tsx`, `app/api/harness/**`, `app/api/sessions/[id]/mode/route.ts`, `app/api/sessions/[id]/plan/route.ts`, `lib/rpc-manager.ts`, `lib/builtin-extensions.ts`, `lib/file-access.ts`, `app/api/file-index/route.ts`, `app/api/agent/new/route.ts`, `components/ChatInput.tsx`, `components/ChatWindow.tsx`, `components/SettingsPanel.tsx`, `lib/harness/project-defaults.ts`, `app/api/harness/project-defaults/route.ts`, `app/api/models/route.ts`, `lib/telegram/model-listing.ts`, `hooks/useSessionModels.ts`, `components/ModelSelector.tsx`, `components/ProjectDefaultsSettings.tsx`.
+
 The fork's agent-harness features on top of pi: execution modes, the Plan panel with plan files, and workspace roots. Plan and decisions live outside the repo (`pi-web-ide-plan.zh-CN.md` in the workspace root). Upstream touchpoints: [../fork-upstream-touchpoints.md](../fork-upstream-touchpoints.md).
 
 ## State

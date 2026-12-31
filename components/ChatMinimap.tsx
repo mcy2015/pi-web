@@ -1,8 +1,9 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo, type RefObject } from "react";
 import ReactMarkdown, { type Options as ReactMarkdownOptions } from "react-markdown";
 import { markdownRemarkPlugins, normalizeDisplayMath, rehypeMath } from "@/lib/markdown";
+import { outlineBlocks } from "@/lib/markdown-blocks";
 import { hasTurnRef, isHiddenCustomMessage, splitFinalAssistantBlocks } from "@/lib/message-display";
 import type { AgentMessage, AssistantMessage, CustomMessage, TextContent, UserMessage } from "@/lib/types";
 import { useI18n } from "@/hooks/useI18n";
@@ -20,7 +21,7 @@ interface Props {
   onRevealHistory: () => void;
   /** Turns of the branch the server has not sent yet: the card counts them (#791). Replies on show above the page's first anchor belong to a turn that is one of them. */
   turnsBefore: number;
-  /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups and reads refs as it renders. */
+  /** ChatWindow's getTurnAnchors() over `messages`: the minimap groups as it renders. */
   turnAnchors: readonly boolean[];
   /** Each message's entry labels, index for index with `messages`. */
   messageLabels?: readonly (readonly string[] | undefined)[];
@@ -245,19 +246,33 @@ function tickWidth(distance: number): number {
 // through useTurnNavigation's nodes; it lives here as upstream keeps it, so the import
 // stays "./ChatMinimap". The desktop rail below (the fork's ruler) measures its own turns
 // (measureTurns) and does not use this list.
+
+interface OutlineActions {
+  onHeadingClick?: (headingIndex: number) => void;
+  onAnswerClick?: () => void;
+}
+
+// A turn's DOM targets can change on remeasurement without changing its text.
+// Only the jump buttons need the latest handlers, not the Markdown parser.
+const OutlineActionsContext = createContext<OutlineActions>({});
+
+function PreviewParagraph({ children }: { children?: React.ReactNode }) {
+  const { onAnswerClick } = useContext(OutlineActionsContext);
+  return <button type="button" className={styles.paragraph} dir="auto" onClick={onAnswerClick}>{children}</button>;
+}
+
 function PreviewHeading({
   level,
   children,
   headingIndex,
-  onClick,
   className,
 }: {
   level: 1 | 2 | 3;
   children: React.ReactNode;
   headingIndex: number | null;
-  onClick?: (headingIndex: number) => void;
   className: string;
 }) {
+  const { onHeadingClick } = useContext(OutlineActionsContext);
   return (
     <button
       type="button"
@@ -265,10 +280,10 @@ function PreviewHeading({
       dir="auto"
       data-level={level}
       data-preview-heading-index={headingIndex ?? undefined}
-      disabled={headingIndex === null || !onClick}
+      disabled={headingIndex === null || !onHeadingClick}
       onClick={(event) => {
         event.stopPropagation();
-        if (headingIndex !== null) onClick?.(headingIndex);
+        if (headingIndex !== null) onHeadingClick?.(headingIndex);
       }}
     >
       {children}
@@ -350,12 +365,17 @@ export const AssistantOutline = memo(function AssistantOutline({
   markdown,
   onHeadingClick,
   onAnswerClick,
-}: {
-  markdown: string;
-  onHeadingClick?: (headingIndex: number) => void;
-  onAnswerClick?: () => void;
-}) {
-  const normalizedMarkdown = useMemo(() => normalizeDisplayMath(markdown), [markdown]);
+}: OutlineActions & { markdown: string }) {
+  const actions = useMemo(() => ({ onHeadingClick, onAnswerClick }), [onHeadingClick, onAnswerClick]);
+  return (
+    <OutlineActionsContext.Provider value={actions}>
+      <OutlineMarkdown markdown={markdown} />
+    </OutlineActionsContext.Provider>
+  );
+});
+
+const OutlineMarkdown = memo(function OutlineMarkdown({ markdown }: { markdown: string }) {
+  const outlineMarkdown = useMemo(() => outlineBlocks(normalizeDisplayMath(markdown)), [markdown]);
   const rehypePlugins = useLazyMarkdownPlugins(previewRehypePlugins);
   if (!markdown) return null;
   return (
@@ -364,22 +384,13 @@ export const AssistantOutline = memo(function AssistantOutline({
         remarkPlugins={previewRemarkPlugins}
         rehypePlugins={rehypePlugins}
         components={{
-          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
-          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)} onClick={onHeadingClick}>{children}</PreviewHeading>,
+          h1: ({ children, node }) => <PreviewHeading className={styles.heading} level={1} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
+          h2: ({ children, node }) => <PreviewHeading className={styles.heading} level={2} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
+          h3: ({ children, node }) => <PreviewHeading className={styles.heading} level={3} headingIndex={getPreviewHeadingIndex(node)}>{children}</PreviewHeading>,
           h4: () => null,
           h5: () => null,
           h6: () => null,
-          p: ({ children }) => (
-            <button
-              type="button"
-              className={styles.paragraph}
-              dir="auto"
-              onClick={onAnswerClick}
-            >
-              {children}
-            </button>
-          ),
+          p: PreviewParagraph,
           blockquote: () => null,
           ul: () => null,
           ol: () => null,
@@ -390,7 +401,7 @@ export const AssistantOutline = memo(function AssistantOutline({
           code: ({ children }) => <>{children}</>,
         }}
       >
-        {normalizedMarkdown}
+        {outlineMarkdown}
       </ReactMarkdown>
     </div>
   );
@@ -970,10 +981,3 @@ export const ChatMinimap = memo(function ChatMinimap({
     </div>
   );
 });
-
-// Hook to create a stable array of refs for messages
-export function useMessageRefs(count: number): RefObject<(HTMLDivElement | null)[]> {
-  const refs = useRef<(HTMLDivElement | null)[]>([]);
-  refs.current = Array(count).fill(null).map((_, i) => refs.current[i] ?? null);
-  return refs;
-}

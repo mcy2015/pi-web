@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
-import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path"; // fork: plan-question (join)
+import { dirname, extname, isAbsolute, relative, resolve } from "node:path";
+import type { WebCardConnect } from "./web-card-channel";
 
 // Web plugins (ADR 0008): a pi extension registers a browser card for one of its tools
 // with a message on pi's event bus, and hands a `ctx.ui.custom` request to that card with
@@ -41,7 +42,7 @@ export type WebCardPlacement = "float" | "panel";
  * `pi-web/v1/claim-ui`. A tool's call names the call, whose tool registered the card. A
  * command's `custom()` names its card's module and placement, and hands over two functions
  * on pi's in-process bus: `props()`, the JSON its card draws, and `onMessage`, what the card
- * sends back.
+ * sends back. `onConnect` takes the binary channel its card opens (`lib/web-card-channel.ts`).
  */
 export type WebCardClaim =
   | { toolCallId: string }
@@ -50,6 +51,7 @@ export type WebCardClaim =
     placement: WebCardPlacement;
     props?: () => unknown;
     onMessage?: (message: unknown) => void;
+    onConnect?: WebCardConnect;
   };
 
 export function isWebCardToolName(value: unknown): value is string {
@@ -69,12 +71,13 @@ export function parseToolCardMessage(data: unknown): WebCardRegistration | null 
 
 export function parseClaimMessage(data: unknown): WebCardClaim | null {
   if (!data || typeof data !== "object") return null;
-  const { toolCallId, entry, placement, props, onMessage } = data as {
+  const { toolCallId, entry, placement, props, onMessage, onConnect } = data as {
     toolCallId?: unknown;
     entry?: unknown;
     placement?: unknown;
     props?: unknown;
     onMessage?: unknown;
+    onConnect?: unknown;
   };
   if (toolCallId !== undefined) {
     return typeof toolCallId === "string" && toolCallId.length > 0 && toolCallId.length <= 512
@@ -88,6 +91,7 @@ export function parseClaimMessage(data: unknown): WebCardClaim | null {
     placement: placement ?? "float",
     ...(typeof props === "function" ? { props: props as () => unknown } : {}),
     ...(typeof onMessage === "function" ? { onMessage: onMessage as (message: unknown) => void } : {}),
+    ...(typeof onConnect === "function" ? { onConnect: onConnect as WebCardConnect } : {}),
   };
 }
 
@@ -142,8 +146,12 @@ export function webCardRoot(sourceInfo: unknown, isDirectory: (path: string) => 
   // fork: plan-question: a named inline extension `<inline:<name>>` → public/web-cards/<name>/ (cwd is the package root, bin/pi-web.js).
   if (typeof path === "string" && path.startsWith("<inline:") && path.endsWith(">")) {
     const ownName = path.slice("<inline:".length, -1);
-    // An unnamed inline factory (its index) or a path-like name gets no folder.
-    return ownName.length === 0 || /^[\d.]+$/u.test(ownName) ? null : join(process.cwd(), "public", "web-cards", ownName); // fork: plan-question
+    // Unnamed inline factories and path-like names get no folder. Keep names to
+    // letters/numbers/_/- so a card cannot escape public/web-cards.
+    if (ownName.length === 0 || /^[\d.]+$/u.test(ownName) || !/^[\p{L}\p{N}_-]+$/u.test(ownName)) return null;
+    const cardsRoot = resolve(process.cwd(), "public", "web-cards");
+    const cardRoot = resolve(cardsRoot, ownName);
+    return isWithin(cardsRoot, cardRoot) ? cardRoot : null; // fork: plan-question
   }
   if (typeof path !== "string" || path.length === 0 || isSyntheticPath(path) || !isAbsolute(path)) return null;
   if (origin === "package" && typeof baseDir === "string" && isAbsolute(baseDir) && (baseDir === path || isWithin(baseDir, path))) {

@@ -1,8 +1,8 @@
 # Channels (Telegram)
 
-The Telegram channel's outgoing-message pipeline and its traps.
-
 Files: `lib/telegram/bot-api.ts`, `lib/telegram/message-text.ts`, `lib/telegram/rich-send.ts`, `lib/telegram/runtime.ts`, `lib/telegram/session-bridge.ts`, `lib/telegram/briefings.ts`, `lib/telegram/menus.ts`, `lib/telegram/command-model.ts`, `lib/telegram/command-reply.ts`, `lib/telegram/command-project.ts`, `lib/telegram/command-task.ts`, `lib/telegram/attachments.ts`, `lib/telegram/prefs.ts`, `lib/telegram/model-listing.ts`, `lib/automations/notify.ts`.
+
+The Telegram channel's outgoing-message pipeline and its traps.
 
 ## Sending Markdown replies: three layers
 

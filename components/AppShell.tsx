@@ -1,7 +1,7 @@
 "use client";
 
 import type { MessageKey } from "@/lib/i18n/types";
-import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type RefObject } from "react";
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -10,7 +10,8 @@ import { OpenSessionContext } from "./open-session-context";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
 import { sessionRowTitle } from "./SessionTree";
 import { ChatWindow } from "./ChatWindow";
-import { EMPTY_CHAT_TOOLBAR_STATE, type ChatToolbarFeed } from "@/lib/chat-toolbar-feed";
+import type { ChatToolbarFeed, ChatToolbarState } from "@/lib/chat-toolbar-feed";
+import { sameChatToolbarShell, selectChatToolbarShell, useChatToolbarSlice, useChatToolbarState } from "@/hooks/useChatToolbar";
 import { NewSessionContextBar, type NewSessionContextControl } from "./NewSessionContextBar";
 import { GetStarted } from "./GetStarted";
 import { useNoModelsAvailable } from "./ModelOnboarding";
@@ -26,7 +27,7 @@ import { dropDeletedFileTabs, movedFilePath, openFileTab, retargetFileTabId, ret
 import { dropFileDrafts, endFileDraft, hasUnsavedFileDraft, moveFileDrafts } from "@/lib/file-drafts";
 import { SettingsSectionIcon } from "./SettingsSectionIcon";
 import type { ProjectTrustFailure } from "./ProjectTrustDialog";
-import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
+import { BranchNavigator } from "./BranchNavigator";
 import { AgentMiniStrip } from "./AgentMiniStrip";
 import { AgentSessionPanel, sessionTitle } from "./AgentSessionPanel";
 import { DebugPanelBoundary } from "./DebugPanelBoundary";
@@ -44,7 +45,7 @@ import { useSessionSwipe } from "@/hooks/useSessionSwipe";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
-import { noteSessionNavigation } from "@/lib/session-view-prefetch";
+import { SELECT_WAIT_MS, noteSessionNavigation, selectWhenSessionViewReady, whenSessionViewReady } from "@/lib/session-view-prefetch";
 import { copyText } from "@/lib/clipboard";
 import { fetchImageAsFile } from "@/lib/image-actions";
 import { MAX_ATTACHED_IMAGE_BYTES } from "@/lib/image-attachments";
@@ -59,6 +60,8 @@ import { removePushSubscription, setupPushSubscription } from "@/lib/push-client
 import { notificationAllowed, type NotificationKind } from "@/lib/notification-preferences";
 import { sessionNotificationTitle } from "@/lib/session-fork-name";
 import { getNotificationPreferences, useNotificationPreferences } from "@/hooks/useNotificationPreferences";
+import { usePushStream } from "@/hooks/usePushStream";
+import { isSessionInFront, useFrontSession } from "@/hooks/useFrontSession";
 import { startPageVisibilityTracking } from "@/lib/page-debug";
 import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
@@ -142,8 +145,11 @@ const NO_LONG_LIVED_UI_TABS: readonly LongLivedUiTabInfo[] = [];
 const noLongLivedUiTabs = () => NO_LONG_LIVED_UI_TABS;
 const subscribeNowhere = () => () => {};
 
-/** No toolbar feed to watch (no chat shown, or another session's): its state is the empty one. */
-const subscribeToNothing = () => () => {};
+/** Renders from the main chat's toolbar state by itself: a message re-renders this, not the page. */
+function ToolbarStateView({ feed, children }: { feed: ChatToolbarFeed | null; children: (state: ChatToolbarState) => ReactNode }) {
+  const state = useChatToolbarState(feed);
+  return <>{children(state)}</>;
+}
 
 export function AppShell() {
   const router = useRouter();
@@ -214,6 +220,9 @@ export function AppShell() {
   const selectedSessionRef = useRef(selectedSession);
   selectedSessionRef.current = selectedSession;
   const [sessionCatalog, setSessionCatalog] = useState<SessionInfo[]>([]);
+  // For callbacks the sidebar holds: a new list must not hand it new callbacks (it is memo()).
+  const sessionCatalogRef = useRef(sessionCatalog);
+  sessionCatalogRef.current = sessionCatalog;
   const [catalogLoaded, setCatalogLoaded] = useState(false);
   const handleSessionsChange = useCallback((sessions: SessionInfo[]) => {
     setSessionCatalog(sessions);
@@ -228,7 +237,8 @@ export function AppShell() {
     });
   }, []);
   const sessionsWithSelection = useMemo(() => {
-    if (!selectedSession) return sessionCatalog;
+    // Usually the list's own row: the list itself then, whose families are known (listSessionFamilies()).
+    if (!selectedSession || sessionCatalog.includes(selectedSession)) return sessionCatalog;
     return [
       ...sessionCatalog.filter((session) => session.id !== selectedSession.id),
       selectedSession,
@@ -316,6 +326,8 @@ export function AppShell() {
   const [projectTrust, setProjectTrust] = useState<ProjectTrustStatus | null>(null);
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
+  /** Counts missing project folders linked to their new place: their trust status is read again. */
+  const [linkedFolderKey, setLinkedFolderKey] = useState(0);
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   // Right from the first render, which is the browser's own (the page waits for
   // its language, app/page.tsx), so the width is known: a phone's drawer starts
@@ -447,16 +459,12 @@ export function AppShell() {
   const toolbarFeed = toolbarFeedEntry?.sessionKey === sessionKey ? toolbarFeedEntry.feed : null;
   const toolbarFeedRef = useRef(toolbarFeed);
   toolbarFeedRef.current = toolbarFeed;
+  // Only what changes per session or run, never per message: the figures that do (the branch
+  // tree, stats, context use) render in ToolbarStateView, so a message re-renders those alone.
   const {
-    branchTree, branchActiveLeafId, branchLabels, branchSwitchLocked,
+    hasBranchTree, hasBranches: sessionHasBranches, hasUserMessages, hasTurns,
     systemPrompt, systemTools, systemInfoLoading,
-    sessionStats, contextUsage, hasTurns,
-  } = useSyncExternalStore(
-    toolbarFeed?.subscribe ?? subscribeToNothing,
-    () => toolbarFeed?.getState() ?? EMPTY_CHAT_TOOLBAR_STATE,
-    () => EMPTY_CHAT_TOOLBAR_STATE,
-  );
-  const sessionHasBranches = hasSessionBranches(branchTree);
+  } = useChatToolbarSlice(toolbarFeed, selectChatToolbarShell, sameChatToolbarShell);
 
   const handleBranchLeafChange = useCallback((leafId: string | null) => {
     toolbarFeedRef.current?.changeLeaf(leafId);
@@ -891,6 +899,26 @@ export function AppShell() {
     [],
   );
 
+  // What the server pushes also comes straight to this page: for every session, not only the one
+  // it shows, and where the browser has no push or cannot reach its vendor's service.
+  useFrontSession(selectedSession?.id ?? null);
+  usePushStream(locale, notificationPreferences, useCallback(async (notice) => {
+    if (!notificationAllowed(getNotificationPreferences(), notice.kind) || !shouldShowBrowserNotification()) return;
+    const sessionId = new URL(notice.url, window.location.origin).searchParams.get("session");
+    if (sessionId && await isSessionInFront(sessionId)) return;
+    void showBrowserNotification({
+      title: notice.title,
+      body: notice.body,
+      sessionUrl: notice.url,
+      tag: notice.tag,
+      once: notice.renotify === false,
+      onClick: () => {
+        window.focus();
+        if (!sessionId || !openSessionInPage(sessionId)) window.location.assign(notice.url);
+      },
+    });
+  }, [openSessionInPage]));
+
   const handleAtMentions = useCallback((entries: Array<{ path: string; isDir: boolean }>) => {
     const mentions = buildAtMentionsText(entries);
     if (mentions) chatInputRef.current?.insertText(mentions);
@@ -1079,8 +1107,8 @@ export function AppShell() {
     };
     // Fast path: the sidebar already delivered the catalogue — restore
     // without waiting on a fresh /api/sessions round trip.
-    if (sessionCatalog.length > 0) {
-      adopt({ sessions: sessionCatalog });
+    if (sessionCatalogRef.current.length > 0) {
+      adopt({ sessions: sessionCatalogRef.current });
       return;
     }
     void fetch("/api/sessions")
@@ -1089,7 +1117,7 @@ export function AppShell() {
       .catch(() => {
         // Network hiccup: keep the remembered session for a later retry.
       });
-  }, [router, sessionCatalog]);
+  }, [router]);
 
   const handleCwdChange = useCallback((
     cwd: string | null,
@@ -1290,24 +1318,29 @@ export function AppShell() {
     title,
     body,
     tag,
+    once,
   }: {
     kind: NotificationKind;
     targetSession: SessionInfo | null;
     title: string;
     body: string;
     tag?: string;
+    once?: boolean;
   }) => {
     if (!("Notification" in window)) return;
     // Switched off: no notification, and no permission prompt for one.
     if (!notificationAllowed(notificationPreferences, kind)) return;
 
-    const fire = () => {
+    const fire = async () => {
+      // This page is behind, but another one may have the same session in front.
+      if (targetSession && await isSessionInFront(targetSession.id)) return;
       const sessionUrl = targetSession ? `/?session=${encodeURIComponent(targetSession.id)}` : "/";
       void showBrowserNotification({
         title,
         body,
         sessionUrl,
         tag,
+        once,
         onClick: () => {
           window.focus();
           if (targetSession) handleSelectSession(targetSession);
@@ -1316,12 +1349,12 @@ export function AppShell() {
     };
 
     if (Notification.permission === "granted") {
-      fire();
+      void fire();
       void setupPushSubscription(locale, notificationPreferences);
     } else if (Notification.permission === "default") {
       void Notification.requestPermission().then((p) => {
         if (p === "granted") {
-          fire();
+          void fire();
           void setupPushSubscription(locale, notificationPreferences);
         }
       });
@@ -1349,7 +1382,7 @@ export function AppShell() {
       kind: "turnComplete",
       targetSession,
       title: (targetSession && sessionNotificationTitle(targetSession)) || translate("i18n.sessionComplete"),
-      body: translate(end.failed ? "i18n.taskFailed" : "i18n.taskFinished"),
+      body: end.failed ? translate("i18n.taskFailed") : end.reply || translate("i18n.taskFinished"),
       tag: targetSession ? `pi-session-complete:${targetSession.id}` : "pi-session-complete",
     });
   }, [deliverSessionNotification, selectedSession, translate]);
@@ -1382,6 +1415,7 @@ export function AppShell() {
         ? translate("i18n.extensionInputNeeded")
         : request.title,
       tag: `pi-extension-ui:${request.id}`,
+      once: true,
     });
   }, [deliverSessionNotification, selectedSession, translate]);
 
@@ -1460,6 +1494,15 @@ export function AppShell() {
     }));
     router.replace(`?session=${encodeURIComponent(newSessionId)}`, { scroll: false });
   }, [handleSelectSession, invalidateWorkspaceRestore, router]);
+
+  // The chat, its models, the sidebar, the files and the trust status were all
+  // read without the folder. Remounted, as after trusting a project; the draft stays.
+  const handleMissingFolderLinked = useCallback(() => {
+    setLinkedFolderKey((key) => key + 1);
+    setRefreshKey((key) => key + 1);
+    setExplorerRefreshKey((key) => key + 1);
+    setSessionKey((key) => key + 1);
+  }, []);
 
   // The sidebar calls this when the initial session is not in its list.
   const handleInitialRestoreDone = useCallback(() => {
@@ -1596,6 +1639,13 @@ export function AppShell() {
     setActiveFileTabId(tab.id);
   }, []);
 
+  // The switcher and strip make the same main-chat pick as a sidebar row.
+  const handleSelectAgent = (session: SessionInfo) => {
+    const select = () => handleSelectSession(session);
+    if (session.id === selectedSession?.id) select();
+    else selectWhenSessionViewReady(session.id, select, SELECT_WAIT_MS, Date.parse(session.modified));
+  };
+
   // Subagent work opens in a right-panel tab instead of hijacking the main chat.
   const handleOpenSubagentTab = useCallback((sessionId: string, label: string, side?: boolean) => {
     setAgentTabs((prev) => prev.some((tab) => tab.sessionId === sessionId)
@@ -1620,7 +1670,8 @@ export function AppShell() {
       return;
     }
     if (isMobile) setActiveTopPanel(null);
-    handleOpenSubagentTab(sessionId, label, side);
+    if (side) handleOpenSubagentTab(sessionId, label, true);
+    else handleViewSubagent(sessionId, label);
   };
 
   // The Agent card's "enter" action: the subagent's own chat becomes the main
@@ -1650,6 +1701,55 @@ export function AppShell() {
     })();
   }, [activeSessionFamily, handleSelectSession, handleOpenSubagentTab]);
 
+  // Leave the current panel in place during the read. A newer pick, closing
+  // the panel or leaving the family must not let a late read reopen it.
+  const pendingAgentTab = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => () => { pendingAgentTab.current = null; }, [activeFileTabId, rightPanelOpen, sideTabOwner, fileWorkspaceGeneration]);
+  const panelRef = rightPanelResizer.panelRef;
+  const agentButton = useRef<{ button: HTMLButtonElement; top: number } | null>(null);
+  const handleViewSubagent = useCallback((sessionId: string, label: string, button?: HTMLButtonElement) => {
+    const open = () => {
+      if (pendingAgentTab.current !== open) return;
+      pendingAgentTab.current = null;
+      if (sessionId === selectedSessionRef.current?.id) return;
+      if (button?.isConnected && panelRef.current?.classList.contains("right-panel-closed")) {
+        agentButton.current = { button, top: button.getBoundingClientRect().top };
+      }
+      handleOpenSubagentTab(sessionId, label);
+    };
+    pendingAgentTab.current = open;
+    whenSessionViewReady(sessionId, open);
+  }, [handleOpenSubagentTab, panelRef]);
+
+  // The split panel narrows the chat as it opens. Keep the pressed card in
+  // place as text above it wraps, unless the reader has scrolled meanwhile.
+  useLayoutEffect(() => {
+    const anchor = agentButton.current;
+    agentButton.current = null;
+    const panel = panelRef.current;
+    const chat = anchor?.button.closest<HTMLElement>("[data-chat-scroll]");
+    if (!anchor || !panel || !chat) return;
+    let scrollTop = chat.scrollTop;
+    const hold = () => {
+      if (!anchor.button.isConnected || chat.scrollTop !== scrollTop) return;
+      chat.scrollTop += anchor.button.getBoundingClientRect().top - anchor.top;
+      scrollTop = chat.scrollTop;
+    };
+    hold();
+    const transitions = panel.getAnimations();
+    if (!transitions.length || typeof ResizeObserver === "undefined") return;
+    // Chromium's own scroll anchoring moves the chat too, which hold() would take for the reader.
+    chat.style.overflowAnchor = "none";
+    const observer = new ResizeObserver(hold);
+    observer.observe(chat);
+    const stop = () => {
+      observer.disconnect();
+      chat.style.overflowAnchor = "";
+    };
+    void Promise.allSettled(transitions.map((t) => t.finished)).then(stop);
+    return stop;
+  }, [panelRef, rightPanelOpen]);
+
   // A side chat's tab belongs to its parent's panel: opened here while the main
   // chat shows that family, else saved with the parent, where the restore effect
   // above finds it as the parent arrives. False when it waits there.
@@ -1670,6 +1770,7 @@ export function AppShell() {
   // parent opens with the side chat's tab, as the Agents switcher's tab button
   // shows it.
   const handleSelectSideChat = useCallback((session: SessionInfo) => {
+    const sessionCatalog = sessionCatalogRef.current;
     const target = sideChatHit(session, sessionCatalog, translate("agentSwitcher.sideChat"));
     const parent = target ? sessionCatalog.find((item) => item.id === target.parentSessionId) : undefined;
     // The search can read a list newer than this page's, which the running poll
@@ -1678,7 +1779,7 @@ export function AppShell() {
     // The side chat is listed at once: a tab restore keeps only listed sessions.
     setSessionCatalog((prev) => (prev.some((item) => item.id === session.id) ? prev : [session, ...prev]));
     if (!openSideChatTab(session, target.label)) handleSelectSession(parent);
-  }, [handleSelectSession, openSideChatTab, sessionCatalog, translate]);
+  }, [handleSelectSession, openSideChatTab, translate]);
 
   // `/side` landed (hooks/useAgentSession): open the forked chat's tab, seed
   // its composer when the command carried a prompt, and refresh the list so
@@ -1904,14 +2005,21 @@ export function AppShell() {
     newSessionBarFocusRef.current = null;
   }, []);
   const chatCwd = selectedSession?.cwd ?? effectiveNewSessionCwd;
-  const chatContext = chatCwd ? contextForCwd(sidebarNewSessionContext, chatCwd, newSessionMoveRef.current) : null;
+  const newSessionMove = newSessionMoveRef.current;
+  const chatContext = useMemo(
+    () => (chatCwd ? contextForCwd(sidebarNewSessionContext, chatCwd, newSessionMove) : null),
+    [chatCwd, sidebarNewSessionContext, newSessionMove],
+  );
   // A session just created has no projectKey until the session list answers.
   const chatProjectKey = selectedSession?.projectKey ?? chatContext?.project.key ?? null;
-  const newSessionContextBar = selectedSession === null && chatContext ? (
+  // One element while its inputs hold: ChatWindow is memo() and takes it as a prop.
+  const newSessionBarFocus = newSessionBarFocusRef.current;
+  const freshComposer = selectedSession === null;
+  const newSessionContextBar = useMemo(() => freshComposer && chatContext ? (
     <NewSessionContextBar
       context={chatContext}
       mobile={isMobile}
-      initialFocus={newSessionBarFocusRef.current}
+      initialFocus={newSessionBarFocus}
       onInitialFocusDone={handleNewSessionBarFocusDone}
       onPick={handlePickNewSessionContext}
       onUseDefaultDirectory={handleDefaultDirectoryForNewSession}
@@ -1919,8 +2027,14 @@ export function AppShell() {
       onRefreshWorktrees={handleRefreshNewSessionWorktrees}
       onCreateWorktree={handleCreateNewSessionWorktree}
     />
-  ) : null;
+  ) : null, [freshComposer, chatContext, isMobile, newSessionBarFocus, handleNewSessionBarFocusDone, handlePickNewSessionContext, handleDefaultDirectoryForNewSession, handleOpenFolderForNewSession, handleRefreshNewSessionWorktrees, handleCreateNewSessionWorktree]);
   const showChat = selectedSession !== null || effectiveNewSessionCwd !== null;
+  // Read where the chat mounts: positions saved while it scrolls must not re-render it (memo()).
+  const initialScrollPosition = useMemo(
+    () => (selectedSessionId ? sessionScrollPositionsRef.current.get(selectedSessionId) ?? null : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sessionKey: a remount reads it again
+    [selectedSessionId, sessionKey],
+  );
   const sessionSwipe = useSessionSwipe(
     isMobile && !sidebarOpen && !rightPanelOpen && !activeTopPanel && !mobileToolbarMoreOpen && !mobileMinimapOpen && !settingsSection,
     () => {
@@ -1972,7 +2086,7 @@ export function AppShell() {
         console.error("Failed to load project trust:", error);
       });
     return () => controller.abort();
-  }, [projectTrustCwd]);
+  }, [projectTrustCwd, linkedFolderKey]);
 
   const handleTrustProject = useCallback(async () => {
     if (!projectTrustCwd || projectTrustBusy) return;
@@ -2307,7 +2421,7 @@ export function AppShell() {
           // 上下文压缩后当前消息可能不再包含 user 消息，需同时参考会话文件的消息总数。
           const hasMessages = Boolean(
             selectedSession
-            && ((sessionStats?.userMessages ?? 0) > 0 || selectedSession.messageCount > 0),
+            && (hasUserMessages || selectedSession.messageCount > 0),
           );
           const disabled = !selectedSession || selectedSession.transient || !hasMessages || autoNameStatus.kind === "naming";
           const isSuccess = autoNameStatus.kind === "success";
@@ -2361,7 +2475,7 @@ export function AppShell() {
               data-mobile-toolbar-action={mobile ? "name" : undefined}
             >
               {autoNameStatus.kind === "naming" ? (
-                <svg className="animate-spin" width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <svg className="animate-spin motion-reduce:animate-none" width={mobile ? 16 : 13} height={mobile ? 16 : 13} viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" opacity="0.25" />
                   <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                 </svg>
@@ -2408,7 +2522,7 @@ export function AppShell() {
             }}
             data-mobile-toolbar-action={mobile ? "branches" : undefined}
           >
-            <svg width={mobile ? 16 : 12} height={mobile ? 16 : 12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: branchTree.length > 0 ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
+            <svg width={mobile ? 16 : 12} height={mobile ? 16 : 12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: hasBranchTree ? "var(--accent)" : "var(--text-dim)", flexShrink: 0 }} aria-hidden="true">
               <line x1="6" y1="3" x2="6" y2="15" />
               <circle cx="18" cy="6" r="3" />
               <circle cx="6" cy="18" r="3" />
@@ -2495,7 +2609,7 @@ export function AppShell() {
     );
   };
 
-  const renderSessionStatsButton = (mobile: boolean) => {
+  const renderSessionStatsButton = (mobile: boolean, { sessionStats, contextUsage }: ChatToolbarState) => {
     if (!mobile && (!showChat || (!sessionStats && !contextUsage))) return null;
 
     const tokens = sessionStats?.tokens;
@@ -3009,7 +3123,7 @@ export function AppShell() {
               {!isNarrowMobile && renderChatToolbarActions(true)}
               {!isNarrowMobile && renderUsageButton(true)}
               {!isNarrowMobile && renderDebugButton(true)}
-              {renderSessionStatsButton(true)}
+              <ToolbarStateView feed={toolbarFeed}>{(state) => renderSessionStatsButton(true, state)}</ToolbarStateView>
               {renderMinimapToggle(true)}
               {renderMainFileToggle(true)}
               {isNarrowMobile && mobileToolbarMoreOpen && (
@@ -3054,24 +3168,28 @@ export function AppShell() {
                 <div style={{ marginLeft: "auto", display: "flex", height: "100%", borderLeft: "1px solid var(--border)" }}>
                   {renderUsageButton(false)}
                   {renderDebugButton(false)}
-                  {renderSessionStatsButton(false)}
+                  <ToolbarStateView feed={toolbarFeed}>{(state) => renderSessionStatsButton(false, state)}</ToolbarStateView>
                 </div>
               )}
             </div>
           )}
           {!isMobile && renderMainFileToggle(false)}
           {sessionHasBranches && (
-            <BranchNavigator
-              tree={branchTree}
-              activeLeafId={branchActiveLeafId}
-              labels={branchLabels}
-              onLeafChange={handleBranchLeafChange}
-              locked={branchSwitchLocked}
-              inline
-              containerRef={topBarRef}
-              open={activeTopPanel === "branches"}
-              hasSession={showChat}
-            />
+            <ToolbarStateView feed={toolbarFeed}>
+              {(state) => (
+                <BranchNavigator
+                  tree={state.branchTree}
+                  activeLeafId={state.branchActiveLeafId}
+                  labels={state.branchLabels}
+                  onLeafChange={handleBranchLeafChange}
+                  locked={state.branchSwitchLocked}
+                  inline
+                  containerRef={topBarRef}
+                  open={activeTopPanel === "branches"}
+                  hasSession={showChat}
+                />
+              )}
+            </ToolbarStateView>
           )}
           {/* Top panel dropdown — shared, only one active at a time */}
           {activeTopPanel && topPanelPos && (
@@ -3093,7 +3211,7 @@ export function AppShell() {
                   // A pick closes the switcher, so the strip (where it shows) takes over at once.
                   onSelectSession={(session) => {
                     setActiveTopPanel(null);
-                    handleSelectSession(session);
+                    handleSelectAgent(session);
                     requestAnimationFrame(() => focusIfLost(document, agentsButtonRef.current));
                   }}
                   openSubagentTabIds={openSubagentTabIds}
@@ -3106,6 +3224,10 @@ export function AppShell() {
                 <SystemPromptPanel
                   cwd={selectedSession?.cwd ?? effectiveNewSessionCwd}
                   loading={systemInfoLoading}
+                  onOpenFile={(filePath) => {
+                    setActiveTopPanel(null);
+                    handleOpenLinkedFile(filePath);
+                  }}
                   prompt={systemPrompt}
                   translate={translate}
                 />
@@ -3124,7 +3246,7 @@ export function AppShell() {
                   boxShadow: "0 10px 28px rgba(0,0,0,0.10)",
                   padding: "12px 16px",
                 }}>
-                  {sessionStats ? (() => {
+                  <ToolbarStateView feed={toolbarFeed}>{({ sessionStats, contextUsage }) => sessionStats ? (() => {
                     const totalActiveMs = sessionStats.totalActiveMs ?? 0;
                     const ws = selectedSession;
                     // A fork links back to its origin while that session still exists.
@@ -3318,7 +3440,7 @@ export function AppShell() {
                     <div style={{ fontSize: 12, color: "var(--text-muted)", fontStyle: "italic" }}>
                        {translate("session.load")}
                     </div>
-                  )}
+                  )}</ToolbarStateView>
                 </div>
               )}
               {activeTopPanel === "debug" && (
@@ -3346,7 +3468,7 @@ export function AppShell() {
               members={agentStripMembers}
               selectedSessionId={selectedSession.id}
               runningSessionIds={runningSessionIds}
-              onSelectSession={handleSelectSession}
+              onSelectSession={handleSelectAgent}
               locked={agentStripLocked}
               onToggleLock={handleToggleAgentStripLock}
             />
@@ -3363,7 +3485,7 @@ export function AppShell() {
               session={selectedSession}
               searchTarget={searchTarget?.sessionId === selectedSession?.id ? searchTarget : null}
               onSearchTargetHandled={handleSearchTargetHandled}
-              initialScrollPosition={selectedSession ? sessionScrollPositionsRef.current.get(selectedSession.id) ?? null : null}
+              initialScrollPosition={initialScrollPosition}
               onScrollPositionChange={handleSessionScrollPositionChange}
               sessionRunning={Boolean(selectedSession && runningSessionIds.has(selectedSession.id))}
               newSessionCwd={effectiveNewSessionCwd}
@@ -3378,6 +3500,7 @@ export function AppShell() {
               onAttentionNeeded={handleAttentionNeeded}
               onSessionCreated={handleSessionCreated}
               onSessionForked={handleSessionForked}
+              onMissingFolderLinked={handleMissingFolderLinked}
               onSideSession={handleSideSession}
               mobileMinimapOpen={mobileMinimapOpen}
               onMobileMinimapClose={closeMobileMinimap}
@@ -3390,7 +3513,7 @@ export function AppShell() {
               onOpenFile={handleOpenLinkedFile}
               onOpenAllChanges={handleOpenFilesPage}
               onFilesUploaded={handleExplorerRefresh}
-              onOpenSubagent={handleOpenSubagentTab}
+              onOpenSubagent={handleViewSubagent}
               onEnterSubagent={handleEnterSubagent}
               quoteSelectionEnabled={quoteSelectionEnabled}
               soundEnabled={soundEnabled}
@@ -3633,6 +3756,7 @@ export function AppShell() {
             <SessionChatPanel
               key={activeAgentTab.sessionId}
               sessionId={activeAgentTab.sessionId}
+              subagentSessions={activeAgentTab.side ? undefined : sessionCatalog}
               onSessionEnded={handleSessionEnded}
               running={runningSessionIds.has(activeAgentTab.sessionId)}
               initialPrompt={sideChatPrompts[activeAgentTab.sessionId]}
@@ -3645,7 +3769,7 @@ export function AppShell() {
               modelsRefreshKey={modelsRefreshKey}
               quoteSelectionEnabled={quoteSelectionEnabled}
               onOpenFile={handleOpenLinkedFile}
-              onOpenSubagent={handleOpenSubagentTab}
+              onOpenSubagent={handleViewSubagent}
               onSessionForked={(newSessionId, session) => {
                 if (isMobile) setRightPanelOpen(false);
                 handleSessionForked(newSessionId, session);

@@ -2,7 +2,7 @@
 // Merges the fork's UI copy fragments into the built-in locale packages.
 //
 // The three UI tasks of a wave work in parallel, so they must not all edit
-// lib/i18n/messages/{en,zh-CN,zh-TW,ko,ru,ar}.ts. Each writes its strings to a fragment
+// lib/i18n/messages/{en,zh-CN,zh-TW,ko,ru,ar,fr}.ts. Each writes its strings to a fragment
 // shaped { "<key>": { "en", "zh-CN", "zh-TW" } }, and this script (run by the main
 // session at integration) inserts the missing keys at the top of each package's
 // message object. Existing keys are left alone, so re-running is safe. `--check`
@@ -17,7 +17,7 @@
 // Package shapes (upstream v0.21.0, #1902): en.ts names its object
 // (`export const enMessages = {`, the keys are `MessageKey`'s and a missing
 // key fails tsc); the other locales inline it after `messages: {`. A fragment
-// may carry a "ko", "ru" or "ar" string; without one that package gets the English
+// may carry a "ko", "ru", "ar" or "fr" string; without one that package gets the English
 // text (the type needs every key), so translate it there by hand.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -36,6 +36,7 @@ const packages = {
   ko: join(root, "lib", "i18n", "messages", "ko.ts"),
   ru: join(root, "lib", "i18n", "messages", "ru.ts"),
   ar: join(root, "lib", "i18n", "messages", "ar.ts"),
+  fr: join(root, "lib", "i18n", "messages", "fr.ts"),
 };
 /** The line after which a package's keys start, by package shape. */
 const anchors = [
@@ -75,6 +76,9 @@ for (const { file, name, prefix } of fragments) {
     }
     if (typeof value.ar !== "string" || value.ar.length === 0) {
       value.ar = value.en; // Arabic likewise (upstream #2201's locale), until it is translated in ar.ts
+    }
+    if (typeof value.fr !== "string" || value.fr.length === 0) {
+      value.fr = value.en; // French likewise (upstream's newer locale), until it is translated in fr.ts
     }
     if (keys.has(key)) throw new Error(`${name}: duplicate key "${key}"`);
     keys.set(key, value);

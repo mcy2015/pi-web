@@ -193,3 +193,5 @@ codesign --verify --strict "$work/unzipped/Pi Web Server.app"
 rm -rf "$work"
 echo "    app $(du -sh "$app" | cut -f1), zip $(du -sh "$zip" | cut -f1)"
 echo "    $zip"
+# What installed apps read to find this one.
+node "$here/../update-feed.mjs" "$zip" "$version" "mcy2015/pi-web" # fork: the fork's release repository

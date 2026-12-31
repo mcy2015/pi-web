@@ -19,25 +19,28 @@ npm run dev   # port 30141
 
 Typecheck: `node_modules/.bin/tsc --noEmit` · Lint: `npm run lint` · Tests: `npm test`
 
-**Never run `next build` during dev**: it pollutes `.next/` and breaks `npm run dev`.
-
-### Dev server troubleshooting
-
-- First run `lsof -nP -iTCP:30141 -sTCP:LISTEN` and reuse a healthy Pi Web process. A second `next dev` on another port is no workaround: both contend for `.next/dev/lock`.
-- A browser-only `Module ... factory is not available` overlay usually means that tab has a stale Turbopack/HMR graph, not a broken server or source. Use the browser's explicit reload, then compare the server log and a direct HTTP/API request.
-- Restart only when the failure reproduces from a fresh page and the server-side checks fail too: stop that exact dev process gracefully, move `.next` into a `mktemp -d` backup, restart with `npm run dev`.
-- Never fall back to `next dev --webpack`: the dev graph can fail on `undici` imports such as `node:console`. Development uses Turbopack.
-- `next dev` may append a generated `BEGIN:nextjs-agent-rules` block to `AGENTS.md`. It is tooling output: check `git status` and keep it out of unrelated commits.
+- **Dev server**: one `next dev` per checkout. Port 30141 may already serve Pi Web from another checkout: `lsof -nP -iTCP:30141 -sTCP:LISTEN` gives its pid, `lsof -a -p <pid> -d cwd` its folder. Reuse it only if the folder is yours; otherwise run `node_modules/.bin/next dev -H 127.0.0.1 -p <port>`.
+- **Builds**: `npm run build` replaces the production build in `.next/` (not `.next/dev`). Never run it in a checkout whose `npm start` server is running.
+- **`Module ... factory is not available`** in one tab is a stale HMR graph: reload the tab. If a fresh page and a direct request fail too, stop that dev process, move `.next/dev` away and start it again.
+- **Next.js 16** differs from what you may remember: read an API's guide in `node_modules/next/dist/docs/` before using it.
 
 ---
 
 ## Principles
 
-- **`demo/` is frozen**: the GitHub Pages demo keeps its own copies of the UI files, taken in November 2026, and is no longer synced with the app. A change to `components/`, `hooks/` or `lib/` never needs a matching change in `demo/`; leave it alone unless a task is about the demo itself.
-- **`site/` is the home page**: static HTML, CSS and JS, plus a Three.js scene in `site/scene/` with its own small build. `.github/workflows/site-pages.yml` builds the scene and publishes the page at the Pages root, the demo under `demo/`. Its download links must match the zips the app workflows attach to a release (`site/site.test.mjs`).
+- **`demo/` is frozen** since November 2026: it has its own copies of the UI files, no longer synced with the app. Leave it alone unless a task is about the demo itself.
+- **`site/` is the home page**: static files, plus a scene in `site/scene/` with its own build. `.github/workflows/site-pages.yml` publishes it, with the demo under `demo/`.
 - **Product scope**: a light web wrapper around pi, not an IDE or a platform of its own. Before adding a feature, check the out-of-scope list in [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Extension compatibility**: extensions written for the pi CLI must behave the same here. Fix display problems in the web client; never add pi-web-only options or fields to the extension API (`ctx.ui.*` options, `extension_ui_request`). The one exception is a web card's two `pi-web/v1/*` messages on pi's event bus, which the CLI ignores ([ADR 0008](docs/adr/0008-web-plugins.md)); a field the server sets on an event for its own page, which no extension sets or reads (`webCard`), is display, not extension API. pi's TUI (`node_modules/@earendil-works/pi-tui`) is the reference for what an extension asking for something means.
+- **Extension compatibility**: extensions written for the pi CLI must behave the same here. Fix display problems in the web client; never add pi-web-only options or fields to the extension API (`ctx.ui.*` options, `extension_ui_request`). Web cards are the one exception ([CONTRIBUTING.md](CONTRIBUTING.md), [ADR 0008](docs/adr/0008-web-plugins.md)). pi's TUI (`node_modules/@earendil-works/pi-tui`) is the reference for what an extension asking for something means.
 - **Bug fixes**: fix a bug at its cause, reasoning from first principles and established best practice. Do not patch over the symptom.
+- **Performance**: cost follows what changed, not how much there is. Sessions reach thousands of steps, with dozens of projects and runs at once. Before adding work to an event, a poll or a render, ask:
+  - Does one more message or row recompute or re-render the old ones?
+  - Does one change send the whole list or text again?
+  - Does it run while the page is hidden, the panel is closed or nobody listens, without needing to?
+  - Is the same file or response read twice?
+  - What stops it at 100 times the size: a cap, a page, an expiry?
+
+  Measure before and after, on a production build with long sessions. Where data is small or the action rare, just recompute: a cache or a delta can disagree with its source.
 - **UI copy**: avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
 
 ## Fork-local API routes
@@ -75,7 +78,7 @@ Added to upstream's routes:
   mcp/route.ts                     POST { action: "save", scope, form, edit?: { name, configKey }, trustFolder? } — the form's add/edit: keychain items first, then mcp.json under its lock (an edit checks the entry's configKey; a rename is one write), a 60 s undo of an edit in lib/mcp-form-undo (lib/mcp-form-route, lib/mcp-form-write)
 ```
 
-Held by checks rather than prose: old Safari (`app/build-targets.test.mjs`, the lookbehind rule in `eslint.config.mjs`), pinned pi packages (`lib/pi-packages.test.mjs`), status colors (`app/status-color-contrast.test.mjs`), and the paths these notes name (`lib/agent-docs.test.mjs`).
+Held by checks rather than prose: old Safari (`app/build-targets.test.mjs`, the lookbehind rule in `eslint.config.mjs`), pinned pi packages (`lib/pi-packages.test.mjs`), status colors (`app/status-color-contrast.test.mjs`), the site's download links (`site/site.test.mjs`), and the source paths these notes name (`lib/agent-docs.test.mjs`).
 
 ## Fork-local Files
 
@@ -141,7 +144,7 @@ e2e/
 
 ## Topic Notes
 
-Design decisions and traps live in `docs/agents/`, one note per area. Read every note whose files a change touches before making it. Add new notes to the area's file, not here.
+Design decisions and traps live in `docs/agents/`, one note per area; the reasons behind the larger ones in `docs/adr/`. Before changing a file, search the notes for its name without folder or extension (for a route, its area, such as `api/files`) and read the sections that name it:
 
 - [sessions.md](docs/agents/sessions.md): AgentSession lifecycle, `!` commands, fork and branching, session file reads and rewrites, SSE reconnect and running state, history caches, the Debug panel. Files: `lib/rpc-manager.ts`, `lib/agent-session-wrapper.ts`, `lib/extension-shutdown.ts`, `lib/extension-ui-host.ts`, `lib/extension-frame.ts`, `lib/rpc-session-lifecycle.ts`, `lib/startup-issues.ts`, `lib/session-reader.ts`, `lib/session-fork*.ts`, `lib/session-file-write.ts`, `lib/session-delete.ts`, `lib/normalize.ts`, `lib/types.ts`, `lib/image-content.ts`, `lib/history-image-response.ts`, `lib/idle-message-read.ts`, `lib/session-view-cache.ts`, `lib/session-view-prefetch.ts`, `lib/highlight-queue.ts`, `hooks/useAgentSession.ts`, `hooks/useExtensionUi.ts`, `hooks/useSessionEventStream.ts`, `lib/agent-event-connection.ts`, `app/api/agent/**`, `app/api/sessions/**`, `components/BranchNavigator.tsx`, `lib/entry-labels.ts`, `components/EntryLabel.tsx`, `lib/debug-*.ts`, `lib/chat-toolbar-feed.ts`, `lib/agent-events.ts`, `app/debug-panel.css`, `app/session-info.css`, `lib/stream-client.ts`, `lib/page-stream-registry.ts`, `lib/page-debug.ts`, `lib/file-watch-registry.ts`, `components/DebugPanel.tsx`, `components/debug-panel-state.ts`.
 - [chat-transcript.md](docs/agents/chat-transcript.md): the chat transcript's rendering (messages, tool cards and their SSE events, Markdown, code, math, diagrams, notices, streaming, turn grouping, row performance) and the composer's focus and auto-grow. Files: `components/MessageView.tsx`, `lib/message-display.ts`, `lib/message-keys.ts`, `lib/patch.ts`, `components/FileViewer.tsx` (diffs), `lib/file-viewer-source.ts`, `components/MarkdownBody.tsx`, `lib/markdown.ts`, `lib/markdown-blocks.ts`, `lib/streaming-message.ts`, `hooks/useStreamingSelector.ts`, `hooks/useSkipOffscreenRows.ts`, `hooks/useFoldInPlace.ts`, `lib/scroll-parent.ts`, `lib/turn-duration.ts`, `lib/tool-clock.ts`, `lib/step-start.ts`, `lib/tool-fields.ts`, `lib/tool-result-display.ts`, `components/MermaidBlock.tsx`, `components/HighlightedText.tsx`, `components/SvgBlock.tsx`, `lib/prism-languages.ts`, `lib/prism-language-table.ts`, `hooks/usePrismLanguages.ts`, `components/CodemodeToolView.tsx`, `components/ExpandableBlock.tsx`, `components/ExtensionStatusBar.tsx`, `components/ExtensionWidgets.tsx`, `components/CustomUiKeyInput.tsx`, `hooks/useTerminalColumns.ts`, `lib/extension-ui-theme.ts`, `components/AnsiText.tsx`, `lib/transcript-notices*.ts`, `lib/notice-queue.ts`, `hooks/useNoticeQueue.ts`, `components/TranscriptNotices.tsx`, `app/api/notices/**`, `lib/draft-store.ts`, `components/ChatWindow.tsx`, `lib/chat-lazy-load.ts`, `lib/chat-drop.ts`, `hooks/useTranscriptScroll.ts`, `components/ChatInput.tsx`, `lib/composer-*.ts`, `hooks/useTokenMenu.ts`, `lib/file-fuzzy.ts`, `lib/at-path.ts`, `hooks/useDebouncedQuery.ts`.
@@ -161,6 +164,8 @@ Design decisions and traps live in `docs/agents/`, one note per area. Read every
 - [channels.md](docs/agents/channels.md): the Telegram channel's outgoing pipeline: rich messages (Bot API 10.1 tables) → Telegram HTML (tables as vertical lists) → plain text; the rich-Markdown underscore trap; the streaming preview's rich finalize. Files: `lib/telegram/bot-api.ts`, `lib/telegram/message-text.ts`, `lib/telegram/rich-send.ts`, `lib/telegram/runtime.ts`, `lib/automations/notify.ts`.
 - [todo.md](docs/agents/todo.md): the built-in todo list: TodoWrite/TodoRead snapshot tools, the details envelope, per-session branch replay, rpiv-todo plugin suppression, client-side snapshot derivation and the read-only panel above the composer. Files: `lib/todo-extension.ts`, `lib/todo-state.ts`, `lib/todo-panel-prefs.ts`, `components/TodoPanel.tsx`, the mounts in `components/ChatWindow.tsx` (which `components/SessionChatPanel.tsx` reuses in its panel) and `components/SharedSessionView.tsx`, `BUILTIN_EXTENSION_NAMES` in `lib/builtin-extensions.ts`, the `extensionsOverride` chain in `lib/rpc-manager.ts`.
 - [harness.md](docs/agents/harness.md): the fork's harness layer: execution modes (the `pi-web:execution-mode` entry, the `tool_call` approval gate), the Plan panel and plan files (the `plan-mode-state` protocol of `@narumitw/pi-plan-mode`, `.pi/plans/`), workspace roots (`~/.pi/pi-web-harness.json`). Files: `lib/harness/*`, `components/ExecutionModeSelector.tsx`, `components/PlanPanel.tsx`, `components/WorkspaceExplorer.tsx`, `components/WorkspaceRootsSettings.tsx`, `app/api/harness/**`, `app/api/sessions/[id]/mode/route.ts`, `app/api/sessions/[id]/plan/route.ts`, the registration points in `lib/rpc-manager.ts`, `lib/builtin-extensions.ts`, `lib/file-access.ts`, `app/api/file-index/route.ts`, `app/api/agent/new/route.ts`, `components/ChatInput.tsx`, `components/ChatWindow.tsx`, `components/SettingsPanel.tsx`; project defaults (`lib/harness/project-defaults.ts`, `app/api/harness/project-defaults/route.ts`, the registration points in `lib/rpc-manager.ts`, `app/api/models/route.ts`, `lib/telegram/model-listing.ts`, `hooks/useSessionModels.ts`, `components/ModelSelector.tsx`, `components/ProjectDefaultsSettings.tsx`).
+
+No section does not mean no rule. When only a note's `Files:` line names the file, read that note's headings; with no hit at all (some lists use globs, and some files are in none), pick the note by topic below and read its headings. Read a whole note when you rework its area. Add new notes to the area's file, not here.
 
 <!-- BEGIN:nextjs-agent-rules -->
 

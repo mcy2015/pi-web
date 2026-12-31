@@ -1,13 +1,12 @@
 // Updates Pi Web Server.app from the repository's GitHub Releases.
 //
-// The app checks the latest published release (a draft is not one, so a
-// release ships to the app only when the maintainer publishes it) and finds
-// its own zip by asset name: Pi-Web-macos-<arch>.zip (the asset keeps that
-// name across the app's rename to "Pi Web Server"; the bundle inside is what
-// moved). The download is checked
-// against the asset's sha256 digest from GitHub, unpacked next to the
-// installed app, and checked again (signature intact, same bundle id, the
-// version it claims) before anything stops.
+// The app reads the file the latest published release (a draft is not one, so
+// a release ships to the app only when the maintainer publishes it) carries
+// for it, Pi-Web-macos-<arch>.json: the version, its zip and the zip's sha256
+// (packaging/update-feed.mjs). The zip keeps its asset name across the app's
+// rename to "Pi Web Server". The download is checked against that digest,
+// unpacked next to the installed app, and checked again (signature intact,
+// same bundle id, the version it claims) before anything stops.
 //
 // URLSession does not quarantine what this app downloads, so the new copy
 // opens without Gatekeeper's Open Anyway: only the first download from a
@@ -22,7 +21,8 @@ let appArch = "arm64"
 let appArch = "x64"
 #endif
 
-struct AvailableUpdate {
+/// The release's file for this app, as packaging/update-feed.mjs writes it.
+struct AvailableUpdate: Decodable {
     let version: String
     let url: URL
     let sha256: String
@@ -32,7 +32,7 @@ final class Updater {
     /// Set PI_WEB_UPDATE_URL to try an update against a local copy of the feed.
     // fork: the fork's releases; until one ships a Pi-Web-macos-<arch>.zip, no update is ever offered.
     private let feed = URL(string: ProcessInfo.processInfo.environment["PI_WEB_UPDATE_URL"]
-        ?? "https://api.github.com/repos/mcy2015/pi-web/releases/latest")!
+        ?? "https://github.com/mcy2015/pi-web/releases/latest/download/Pi-Web-macos-\(appArch).json")!
     private var timer: Timer?
     private(set) var available: AvailableUpdate?
     var onAvailable: ((AvailableUpdate) -> Void)?
@@ -45,16 +45,6 @@ final class Updater {
         let timer = Timer(fire: Date(timeIntervalSinceNow: delay), interval: 24 * 60 * 60, repeats: true) { [weak self] _ in self?.check() }
         RunLoop.main.add(timer, forMode: .default)
         self.timer = timer
-    }
-
-    private struct Release: Decodable {
-        struct Asset: Decodable {
-            let name: String
-            let browser_download_url: URL
-            let digest: String?
-        }
-        let tag_name: String
-        let assets: [Asset]
     }
 
     /// Soon after the start and once a day, in silence: a failure waits for the next one.
@@ -76,20 +66,12 @@ final class Updater {
     }
 
     /// The latest published release, or nil when it is not newer than this
-    /// app. A newer one without this app's zip throws: "up to date" would be
-    /// wrong.
+    /// app. One without this app's file throws: "up to date" could be wrong.
     private func latest() async throws -> AvailableUpdate? {
-        var request = URLRequest(url: feed)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await URLSession.shared.data(from: feed)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw LaunchError(L("update.tryLater")) }
-        let release = try JSONDecoder().decode(Release.self, from: data)
-        let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
-        guard Self.isNewer(version, than: Self.currentVersion) else { return nil }
-        guard let asset = release.assets.first(where: { $0.name == "Pi-Web-macos-\(appArch).zip" }),
-              let digest = asset.digest, digest.hasPrefix("sha256:")
-        else { throw LaunchError(L("update.tryLater")) }
-        return AvailableUpdate(version: version, url: asset.browser_download_url, sha256: String(digest.dropFirst(7)))
+        let update = try JSONDecoder().decode(AvailableUpdate.self, from: data)
+        return Self.isNewer(update.version, than: Self.currentVersion) ? update : nil
     }
 
     static func isNewer(_ candidate: String, than current: String) -> Bool {

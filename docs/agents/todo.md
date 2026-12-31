@@ -1,5 +1,7 @@
 # Built-in todo list
 
+Files: `lib/todo-extension.ts`, `lib/todo-state.ts`, `lib/todo-panel-prefs.ts`, `components/TodoPanel.tsx`, the mounts in `components/ChatWindow.tsx`, `components/SessionChatPanel.tsx`, `components/SharedSessionView.tsx`, `BUILTIN_EXTENSION_NAMES` in `lib/builtin-extensions.ts`, the `extensionsOverride` chain in `lib/rpc-manager.ts`.
+
 The session's todo list is Pi Web's own `builtin:todo` extension plus a native panel — a web-session counterpart of the @juicesharp/rpiv-todo npm plugin, with ZCode-style snapshot semantics. It is a fork feature (upstream keeps such things in extensions); the plugin keeps working unchanged in the TUI.
 
 ## The extension (`lib/todo-extension.ts`)

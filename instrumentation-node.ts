@@ -4,6 +4,8 @@ import { syncTelegramRuntime } from "@/lib/telegram/runtime";
 import { syncAutomationsRuntime } from "@/lib/automations/runner";
 import { applyCodemodeWorkerDefault } from "@/lib/codemode-workers";
 import { exitWithLauncher, ignoreClosedOutput } from "@/lib/server-process";
+import { closeAllStreamHubs } from "@/lib/stream-hub";
+import { closeAllPageStreams } from "@/lib/page-stream-registry";
 
 export function registerNodeInstrumentation(): void {
   // Before anything else: a dead stdout or stderr must not become an
@@ -23,7 +25,11 @@ export function registerNodeInstrumentation(): void {
   // In production Next 16 answers SIGINT/SIGTERM with server.close() and waits
   // for every connection to end, without a timeout. SSE streams only end when
   // the client disconnects, so close them here or the process never exits.
-  const shutdownStreams = () => closeAllAgentEventStreams();
+  const shutdownStreams = () => {
+    closeAllAgentEventStreams();
+    closeAllStreamHubs();
+    closeAllPageStreams();
+  };
   process.on("SIGINT", shutdownStreams);
   process.on("SIGTERM", shutdownStreams);
 
